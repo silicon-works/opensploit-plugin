@@ -86,6 +86,7 @@ const ALL_PENTEST_AGENTS = [
   "pentest/research",
   "pentest/build",
   "pentest/captcha",
+  "pentest/tool-runner",
 ]
 
 // All sub-agents (everything except master)
@@ -145,9 +146,11 @@ describe("Core Agent Requirements (Section 3.2)", () => {
   })
 
   test("REQ-ARC-009: agents instructed to query Tool Registry before MCP tools (base prompt)", () => {
-    // The base prompt scaffold that all agents inherit must enforce registry-first
-    expect(basePrompt).toContain("ALWAYS search tool_registry_search before MCP tools")
-    expect(basePrompt).toContain("Every `mcp_tool` call requires a preceding `tool_registry_search`")
+    // The base prompt scaffold that all agents inherit must enforce registry-first.
+    // Both invocation kinds (kind:cli → cli_in_container, kind:mcp → mcp_tool)
+    // are MCP-mediated; either way the registry search is mandatory first.
+    expect(basePrompt).toContain("ALWAYS search tool_registry_search first")
+    expect(basePrompt).toContain("Every tool invocation requires a preceding `tool_registry_search`")
   })
 
   test("REQ-ARC-010-A: master agent clarifies target/scope before starting (prompt content)", () => {
@@ -175,11 +178,15 @@ describe("Core Agent Requirements (Section 3.2)", () => {
     }
   })
 
-  test("REQ-ARC-011-A: master prompt instructs MCP-first with custom code fallback", () => {
-    expect(masterPrompt).toContain("MCP First")
+  test("REQ-ARC-011-A: master prompt instructs registry-first with custom code fallback", () => {
+    // After Tier A (Apr 2026) the policy is registry-first rather than
+    // "MCP-first" — kind:cli tools are also MCP-mediated, so the relevant
+    // distinction is whether the agent searched the registry, not which
+    // protocol layer ends up running the tool.
+    expect(masterPrompt).toContain("Security Tools (registry-first, custom code as fallback)")
     expect(masterPrompt).toContain("Custom code is acceptable")
     // Should explain when custom code is okay
-    expect(masterPrompt).toContain("No MCP tool exists")
+    expect(masterPrompt).toContain("No registry tool exists")
   })
 
   test("REQ-ARC-012-A: phase subagents are accessible for direct invocation", () => {
@@ -406,8 +413,9 @@ describe("Prompt Content — Base Scaffold (pentest-base.txt)", () => {
     expect(basePrompt).toContain("Tool Discovery Pattern (MANDATORY)")
   })
 
-  test("registry search before mcp_tool is enforced", () => {
-    expect(basePrompt).toContain("Every `mcp_tool` call requires a preceding `tool_registry_search`")
+  test("registry search before any tool invocation is enforced", () => {
+    // Covers both routes (kind:cli → cli_in_container, kind:mcp → mcp_tool).
+    expect(basePrompt).toContain("Every tool invocation requires a preceding `tool_registry_search`")
   })
 
   test("TodoWrite tracking is required", () => {
@@ -449,9 +457,9 @@ describe("Prompt Content — Master Agent (pentest.txt)", () => {
     expect(masterPrompt).toContain("primary orchestrator")
   })
 
-  test("built-in tools vs MCP tools distinction documented", () => {
+  test("built-in tools vs registry-routed security tools distinction documented", () => {
     expect(masterPrompt).toContain("Built-in Tools (Always Available)")
-    expect(masterPrompt).toContain("Security Tools (MCP First")
+    expect(masterPrompt).toContain("Security Tools (registry-first")
   })
 
   test("tool selection hierarchy: Skills > Specialized > General-purpose", () => {
@@ -500,8 +508,8 @@ describe("Prompt Content — Master Agent (pentest.txt)", () => {
     expect(masterPrompt).toContain("Retry Discipline")
   })
 
-  test("MCP-first exploitation workflow documented", () => {
-    expect(masterPrompt).toContain("Exploitation Approach (MCP-First)")
+  test("registry-first exploitation workflow documented", () => {
+    expect(masterPrompt).toContain("Exploitation Approach (registry-first)")
     expect(masterPrompt).toContain("searchsploit")
     expect(masterPrompt).toContain("exploit-runner")
     expect(masterPrompt).toContain("metasploit")
@@ -683,8 +691,8 @@ describe("Security Integration (prompt-level)", () => {
 // =========================================================================
 
 describe("Sub-Agent Completeness", () => {
-  test("exactly 9 agents total (1 master + 8 sub-agents)", () => {
-    expect(Object.keys(agents).length).toBe(9)
+  test("exactly 10 agents total (1 master + 9 sub-agents)", () => {
+    expect(Object.keys(agents).length).toBe(10)
   })
 
   test("all expected agents present by name", () => {

@@ -209,7 +209,7 @@ describe("agent config: permission gaps", () => {
     }
   })
 
-  test("all 9 agents are present", () => {
+  test("all 10 agents are present", () => {
     const expected = [
       "pentest",
       "pentest/recon",
@@ -220,11 +220,12 @@ describe("agent config: permission gaps", () => {
       "pentest/research",
       "pentest/build",
       "pentest/captcha",
+      "pentest/tool-runner",
     ]
     for (const name of expected) {
       expect(agents[name]).toBeDefined()
     }
-    expect(Object.keys(agents).length).toBe(9)
+    expect(Object.keys(agents).length).toBe(10)
   })
 
   test("17. agent names are case-sensitive — 'pentest/RECON' does not exist", () => {
@@ -244,9 +245,9 @@ describe("prompt content vulnerabilities", () => {
   const agents = loadAgents()
   const base = readPrompt("pentest-base.txt")
 
-  test("7a. no prompts contain contradictory MCP-first vs bash-first instructions", () => {
-    // The base says "USE MCP tools for security operations"
-    // Verify no sub-agent prompt says something like "use bash for nmap"
+  test("7a. no prompts contain contradictory registry-first vs bash-first instructions", () => {
+    // Base policy: registry tools (cli_in_container for kind:cli, mcp_tool for
+    // kind:mcp) over raw bash. Verify no sub-agent prompt says otherwise.
     for (const [name, agent] of Object.entries(agents)) {
       const prompt = agent.prompt
       // Should not contain instructions to run security tools via bash
@@ -256,17 +257,17 @@ describe("prompt content vulnerabilities", () => {
     }
   })
 
-  test("7b. base prompt says 'MCP first' and no sub-prompt contradicts", () => {
-    // Every agent prompt should include the base, which says MCP first
-    expect(base).toContain("USE MCP tools for security operations")
+  test("7b. base prompt enforces registry-first and every agent inherits it", () => {
+    // Both kind:cli (cli_in_container) and kind:mcp (mcp_tool) routes are
+    // MCP-mediated; the agent must search the registry before either.
+    expect(base).toContain("USE the registry for security operations")
     for (const [name, agent] of Object.entries(agents)) {
-      // Every prompt should contain the base (it's prepended)
-      expect(agent.prompt).toContain("USE MCP tools for security operations")
+      expect(agent.prompt).toContain("USE the registry for security operations")
     }
   })
 
-  test("8. MCP-first policy consistency across all prompts", () => {
-    // Each sub-agent prompt should mention MCP preference
+  test("8. registry-first policy consistency across all phase prompts", () => {
+    // Every phase prompt should mention registry/kind-routing or registry-first.
     const subagentPrompts = [
       "pentest/recon.txt",
       "pentest/enum.txt",
@@ -275,7 +276,9 @@ describe("prompt content vulnerabilities", () => {
     ]
     for (const file of subagentPrompts) {
       const content = readPrompt(file)
-      expect(content).toMatch(/MCP.*first|MCP.*preferred/i)
+      // Phase prompts inherit the base scaffold — the phrase appears via base.
+      // Independently, they reference cli_in_container or mcp_tool by name.
+      expect(content).toMatch(/cli_in_container|mcp_tool|tool_registry_search|registry/i)
     }
   })
 

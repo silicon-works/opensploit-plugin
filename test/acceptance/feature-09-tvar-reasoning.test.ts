@@ -362,21 +362,25 @@ describe("Anti-Pattern Prevention via Verify Step", () => {
 // =========================================================================
 
 describe("Tool Registry Integration in TVAR", () => {
-  test("base prompt TVAR example shows registry search before mcp_tool", () => {
+  test("base prompt TVAR examples show registry search before kind-aware invocation", () => {
     // The base prompt's example TVAR should show the registry search pattern
+    // for both invocation kinds (kind:cli → cli_in_container, kind:mcp → mcp_tool).
     expect(basePrompt).toContain("tool_registry_search")
-    expect(basePrompt).toContain("Example TVAR with Registry Search")
+    expect(basePrompt).toContain("Example — kind:cli")
+    expect(basePrompt).toContain("Example — kind:mcp")
   })
 
   test("base prompt requires registry confirmation in verify block", () => {
+    // The verify-block confirmation now records the tool's kind and chosen
+    // invocation route so a missed search shows up loudly in trajectories.
     expect(basePrompt).toContain(
-      'Confirm "Registry searched: [yes/no], tool selected: [name] because [reason]"'
+      'Confirm "Registry searched: [yes/no], tool: [name] (kind:[cli|mcp]), invocation: [cli_in_container|mcp_tool]"'
     )
   })
 
   test("master prompt requires registry confirmation in verify block", () => {
     expect(masterPrompt).toContain(
-      "Registry searched: yes/no. Selected tool: X because Y"
+      "Registry searched: yes/no. Selected tool: X (kind:cli|mcp) because Y. Invocation: cli_in_container | mcp_tool."
     )
   })
 
