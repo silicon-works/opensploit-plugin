@@ -53,6 +53,24 @@ const REGISTRY_CONFIG = {
   CACHE_TTL_MS: 24 * 60 * 60 * 1000, // 24 hours
 }
 
+/**
+ * Dev-only override: load registry YAML from a local path instead of
+ * fetching remote.
+ *
+ * When set, getRegistry() reads this file, parses it, computes a synthetic
+ * hash, and imports it into LanceDB via importFromYAML — exactly like the
+ * YAML-fallback path, but sourced from a local developer file. Any change
+ * to the file invalidates the in-memory cache on the next call (hash
+ * comparison). Lets us iterate on tool.yaml without publishing or copying
+ * into ~/.opensploit/.
+ *
+ * Read dynamically so tests can set the env var after module load.
+ * Unset for normal operation against the real registry.
+ */
+function getDevRegistryPath(): string | undefined {
+  return process.env["OPENSPLOIT_REGISTRY_DEV_PATH"]
+}
+
 const VALID_PHASES = ["reconnaissance", "enumeration", "exploitation", "post-exploitation"] as const
 type Phase = (typeof VALID_PHASES)[number]
 
@@ -396,6 +414,40 @@ interface GetRegistryResult {
  */
 async function getRegistry(): Promise<GetRegistryResult> {
   const now = Date.now()
+
+  // 0. Dev override — load a local YAML file (iteration on curl/sqlmap/impacket
+  //    during Feature 35 pilot). Hash derives from file content so edits
+  //    invalidate cache automatically. Remote is skipped entirely.
+  const devPath = getDevRegistryPath()
+  if (devPath) {
+    try {
+      const text = await fs.readFile(devPath, "utf-8")
+      const parsed = yaml.load(text)
+      const validated = RegistrySchema.parse(parsed)
+      const devHash = await computeHash(text)
+
+      // Check memory cache against dev-file hash
+      if (memoryCache && memoryCache.hash === devHash && !isCacheStale(memoryCache.timestamp)) {
+        return { registry: memoryCache.registry, hash: devHash, cacheStatus: "fresh" }
+      }
+
+      // Import into LanceDB so tool_registry_search can FTS-match it
+      await importFromYAML(validated.tools, devHash)
+      _vectorsAvailable = null // YAML import has no vectors
+      memoryCache = { registry: validated, hash: devHash, timestamp: now }
+      log.info("loaded registry from OPENSPLOIT_REGISTRY_DEV_PATH", {
+        path: devPath,
+        tools: Object.keys(validated.tools).length,
+        hash: devHash.slice(0, 16),
+      })
+      return { registry: validated, hash: devHash, cacheStatus: "new" }
+    } catch (error) {
+      log.warn("dev registry path set but load failed — falling back to normal flow", {
+        path: devPath,
+        error: String(error),
+      })
+    }
+  }
 
   // 1. Check memory cache (within-session performance)
   if (memoryCache && !isCacheStale(memoryCache.timestamp)) {

@@ -1281,12 +1281,14 @@ describe("ATTACK: Tool failure circuit breaker bypass and edge cases", () => {
     SessionDirectory.create(sid)
     const { ctx } = makeContext(sid)
 
-    // Write state with failure count at exactly 3
+    // Write state with failure count at exactly 3.
+    // Use a kind:mcp tool — kind:cli is short-circuited before the circuit
+    // breaker fires (mcp_tool redirects the agent to cli_in_container).
     const stateFile = join(SessionDirectory.get(sid), "state.yaml")
     const state = {
       toolFailures: [{
-        tool: "nmap",
-        method: "port_scan",
+        tool: "exploit-runner",
+        method: "run_python",
         error: "Connection refused",
         count: 3,
         firstSeen: new Date().toISOString(),
@@ -1295,16 +1297,15 @@ describe("ATTACK: Tool failure circuit breaker bypass and edge cases", () => {
     }
     writeFileSync(stateFile, yaml.dump(state))
 
-    // nmap must be in registry for the circuit breaker to be reached
-    // If not in registry, it fails earlier with "not found"
+    // exploit-runner must be in registry for the circuit breaker to be reached.
+    // If not in registry (offline CI), it fails earlier with "not found".
     const result = await mcpTool.execute({
-      tool: "nmap",
-      method: "port_scan",
-      arguments: '{"target": "10.10.10.1"}',
+      tool: "exploit-runner",
+      method: "run_python",
+      arguments: '{"script": "print(1)"}',
     }, ctx)
 
-    // If nmap is in cached registry, we should see SKIPPED message
-    // If not, we see "not found in registry"
+    // If registered, expect SKIPPED. If not, "not found in registry".
     expect(typeof result).toBe("string")
     if (!result.includes("not found in registry")) {
       expect(result).toContain("SKIPPED")

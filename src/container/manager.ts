@@ -208,8 +208,22 @@ export namespace ContainerManager {
     useServiceNetwork?: string
     /** Environment variables to pass to the container */
     env?: Record<string, string>
-    /** Tool-specific timeout in milliseconds */
+    /**
+     * Idle timeout in milliseconds — resets on every MCP progress notification
+     * (heartbeat or real). Catches a dead-server / silent-stall failure.
+     * Default 300 000 (5 min). Maps to MCP SDK's `timeout` option with
+     * `resetTimeoutOnProgress: true`.
+     */
     timeout?: number
+    /**
+     * Hard wall-clock cap in milliseconds — never resets on progress. Catches
+     * a hung-but-heartbeating subprocess that fools the idle clock. Should be
+     * set generously per-tool from yaml (curl ~10 min, sqlmap ~24 h+).
+     * When this fires, the container is force-killed via `docker kill` so
+     * the MCP transport closes and the next call gets a fresh container.
+     * Default 86 400 000 (24 h) when omitted.
+     */
+    maxRuntime?: number
     /** Time offset for libfaketime (e.g., '+7h', '-30m'). Shifts container clock. */
     clockOffset?: string
     /** Docker resource limits from registry */
@@ -636,12 +650,29 @@ export namespace ContainerManager {
     if (container) {
       container.activeCalls++
     }
+
+    // Dual-clock model — see ContainerOptions.maxRuntime for the contract.
+    //
+    //   idle clock (MCP SDK):   resets on each progress notification.
+    //   hard cap (this code):   never resets; if it fires we kill the
+    //                           container so the in-flight call dies cleanly.
+    //
+    // Server-side run_command_with_progress also enforces its own hard cap
+    // and will normally fire first, returning a clean ToolError. The client
+    // backstop covers the case where the server itself is wedged. To bias
+    // the clean path, the client cap should be > server cap; we add 60 s
+    // grace when both come from the same yaml.
+    const maxRuntimeMs = options?.maxRuntime ?? 86_400_000
+    const idleMs = options?.timeout ?? 300_000
+    let hardCapTimer: ReturnType<typeof setTimeout> | undefined
+    let hardCapFired = false
+
     try {
-      const result = await client.callTool(
+      const callPromise = client.callTool(
         { name: method, arguments: args },
         undefined,
         {
-          timeout: options?.timeout ?? 300_000,
+          timeout: idleMs,
           resetTimeoutOnProgress: true,
           onprogress: (progress: { message?: string }) => {
             log.info("tool progress", {
@@ -653,9 +684,39 @@ export namespace ContainerManager {
         }
       )
 
+      const hardCapPromise = new Promise<never>((_, reject) => {
+        hardCapTimer = setTimeout(() => {
+          hardCapFired = true
+          log.warn("max_runtime hard cap fired — force-killing container", {
+            toolName,
+            method,
+            maxRuntimeMs,
+          })
+          // Find the container's docker id (or use the dummy proc/transport
+          // shutdown). We force-kill via stopContainer which tears down the
+          // mutex, transport, and removes the container from the registry.
+          // The next callTool() will spawn a fresh one.
+          stopContainer(toolName).catch((e) =>
+            log.error("hard-cap stopContainer failed", { toolName, error: String(e) })
+          )
+          reject(
+            new Error(
+              `max_runtime=${maxRuntimeMs}ms exceeded for ${toolName}.${method}; ` +
+                `container force-killed. Server-side cap should have fired first; ` +
+                `if you see this often, the server's max_runtime needs tightening.`
+            )
+          )
+        }, maxRuntimeMs)
+      })
+
+      const result = await Promise.race([callPromise, hardCapPromise])
       return result
     } finally {
-      if (container) {
+      if (hardCapTimer) clearTimeout(hardCapTimer)
+      // If hard cap fired, the container is being torn down by stopContainer;
+      // skip the activeCalls/lastUsed bookkeeping (container may already be
+      // gone from the map).
+      if (!hardCapFired && container) {
         container.activeCalls--
         container.lastUsed = Date.now()
       }

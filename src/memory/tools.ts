@@ -83,33 +83,46 @@ export const toolSchema = new Schema([
 // =============================================================================
 
 /**
- * Build focused per-method search text for FTS indexing.
+ * Build focused per-action search text for FTS indexing.
  *
- * ~100-300 chars per method vs ~1200 chars per tool. BM25 naturally
- * weights routing signals higher because there's less dilution.
+ * Kind-agnostic by design. The agent's matching process treats kind:mcp
+ * methods and kind:cli usage_patterns identically — both are "things the
+ * tool can do". `kind` only affects how the agent invokes the tool after
+ * matching, not how rows are indexed or scored.
+ *
+ * The `action` dict is the per-action documentation. Callers shape it so
+ * it works for either kind:
+ *   - kind:mcp methods pass the method dict directly (description and
+ *     when_to_use are separate fields).
+ *   - kind:cli usage_patterns are converted via `cliUsagePatternsAsActions`
+ *     so their `when` text lands in both `description` and `when_to_use`.
+ *
+ * The function name is kept as `buildMethodSearchText` for backwards
+ * compatibility with existing imports/tests; conceptually it builds an
+ * action-level search text.
  *
  * IMPORTANT: This logic is duplicated in the CI build script at
  * mcp-tools/scripts/build-registry-lance.py:build_method_search_text().
- * Both must stay in sync for consistent FTS results between
- * CI-built indexes and YAML-fallback client-built indexes.
+ * Both must stay in sync for consistent FTS results between CI-built
+ * indexes and YAML-fallback client-built indexes.
  */
 export function buildMethodSearchText(
   tool: Record<string, any>,
-  methodName: string,
-  method: Record<string, any>
+  actionName: string,
+  action: Record<string, any>
 ): string {
   const parts: string[] = []
 
-  // Tool name for context
+  // Tool identity
   parts.push(tool.name ?? "")
 
-  // Method identity
-  parts.push(methodName)
+  // Action identity
+  parts.push(actionName)
 
-  // Method-specific documentation
-  parts.push(method.description ?? "")
-  if (method.when_to_use) {
-    parts.push(method.when_to_use)
+  // Action-specific documentation
+  parts.push(action.description ?? "")
+  if (action.when_to_use) {
+    parts.push(action.when_to_use)
   }
 
   // Tool description (brief context)
@@ -121,7 +134,40 @@ export function buildMethodSearchText(
     parts.push(phrase)
   }
 
+  // Tool-level capabilities (high-signal — same across all rows for a tool,
+  // but lets a phase agent's capability-flavored query rank the tool's
+  // actions over a tool that doesn't share that capability).
+  for (const cap of tool.capabilities ?? []) {
+    parts.push(cap)
+  }
+
   return parts.filter(Boolean).join(" ")
+}
+
+/**
+ * Convert kind:cli usage_patterns into action-shaped entries.
+ *
+ * Each pattern's `when` text becomes both `description` and `when_to_use`;
+ * `command` becomes `command_template`. This shape is what
+ * `buildMethodSearchText` expects for the action dict, and is also what
+ * `methods_json` carries for kind:cli rows so the agent can read the
+ * templates after a match.
+ *
+ * Mirrors mcp-tools/scripts/build-registry-lance.py:cli_usage_patterns_as_actions().
+ */
+function cliUsagePatternsAsActions(
+  usagePatterns: any[]
+): Record<string, any> {
+  const actions: Record<string, any> = {}
+  for (const pattern of usagePatterns ?? []) {
+    if (!pattern?.name) continue
+    actions[pattern.name] = {
+      description: pattern.when ?? "",
+      when_to_use: pattern.when ?? "",
+      command_template: pattern.command ?? "",
+    }
+  }
+  return actions
 }
 
 // =============================================================================
@@ -246,20 +292,30 @@ export async function importFromYAML(
   // Build method-level rows
   const rows: Omit<MethodRow, "method_vector" | "sparse_json">[] = []
   for (const [toolId, tool] of Object.entries(registryTools)) {
-    const methods = tool.methods ?? {}
+    const kind: string = tool.kind ?? "mcp"
     const toolJson = JSON.stringify(tool)
     const phasesJson = JSON.stringify(tool.phases ?? [])
     const capabilitiesJson = JSON.stringify(tool.capabilities ?? [])
     const routingJson = JSON.stringify(tool.routing ?? {})
-    const methodsJson = JSON.stringify(methods)
     const requirementsJson = JSON.stringify(tool.requirements ?? {})
     const resourcesJson = JSON.stringify(tool.resources ?? {})
     const seeAlsoJson = JSON.stringify(tool.see_also ?? [])
 
-    const methodEntries = Object.entries(methods as Record<string, any>)
+    // Resolve the per-action map uniformly. Matching is kind-agnostic:
+    //   kind:mcp → tool.methods directly
+    //   kind:cli → usage_patterns converted into method-shaped entries
+    // From here on the row-building logic is identical regardless of kind.
+    const actions: Record<string, any> =
+      kind === "cli"
+        ? cliUsagePatternsAsActions((tool.usage_patterns ?? []) as any[])
+        : (tool.methods ?? {})
+    const actionsJson = JSON.stringify(actions)
+    const actionEntries = Object.entries(actions)
 
-    if (methodEntries.length === 0) {
-      // Tool with no methods — single "default" row
+    if (actionEntries.length === 0) {
+      // Defensive: schema validator forbids this state. Emit a single
+      // default row so the tool still surfaces in search.
+      log.warn("tool has no actions (methods/usage_patterns) — using default row", { toolId, kind })
       const searchText = buildMethodSearchText(tool, "default", { description: tool.description ?? "" })
       rows.push({
         id: `${toolId}:default`,
@@ -273,36 +329,37 @@ export async function importFromYAML(
         phases_json: phasesJson,
         capabilities_json: capabilitiesJson,
         routing_json: routingJson,
-        methods_json: methodsJson,
+        methods_json: actionsJson,
         requirements_json: requirementsJson,
         resources_json: resourcesJson,
         raw_json: toolJson,
         see_also_json: seeAlsoJson,
         registry_hash: registryHash,
       })
-    } else {
-      for (const [methodName, method] of methodEntries) {
-        const searchText = buildMethodSearchText(tool, methodName, method)
-        rows.push({
-          id: `${toolId}:${methodName}`,
-          tool_id: toolId,
-          method_name: methodName,
-          tool_name: tool.name ?? toolId,
-          tool_description: tool.description ?? "",
-          method_description: method.description ?? "",
-          when_to_use: method.when_to_use ?? "",
-          search_text: searchText,
-          phases_json: phasesJson,
-          capabilities_json: capabilitiesJson,
-          routing_json: routingJson,
-          methods_json: methodsJson,
-          requirements_json: requirementsJson,
-          resources_json: resourcesJson,
-          raw_json: toolJson,
-          see_also_json: seeAlsoJson,
-          registry_hash: registryHash,
-        })
-      }
+      continue
+    }
+
+    for (const [actionName, action] of actionEntries) {
+      const searchText = buildMethodSearchText(tool, actionName, action)
+      rows.push({
+        id: `${toolId}:${actionName}`,
+        tool_id: toolId,
+        method_name: actionName,
+        tool_name: tool.name ?? toolId,
+        tool_description: tool.description ?? "",
+        method_description: action.description ?? "",
+        when_to_use: action.when_to_use ?? "",
+        search_text: searchText,
+        phases_json: phasesJson,
+        capabilities_json: capabilitiesJson,
+        routing_json: routingJson,
+        methods_json: actionsJson,
+        requirements_json: requirementsJson,
+        resources_json: resourcesJson,
+        raw_json: toolJson,
+        see_also_json: seeAlsoJson,
+        registry_hash: registryHash,
+      })
     }
   }
 

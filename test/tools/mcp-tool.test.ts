@@ -61,14 +61,14 @@ describe("tools.mcp-tool", () => {
         throw new Error("denied")
       },
     })
-    // Use a tool name that would exist in registry — but permission is denied
-    // If registry fetch fails, the "not found" path fires first, which is fine.
-    // We test the permission path by using a plausible tool name.
+    // Use a kind:mcp tool — kind:cli is short-circuited by mcp_tool before
+    // the permission ask (it redirects the agent to cli_in_container instead).
+    // exploit-runner is kind:mcp so the permission path is reachable.
     const result = await mcpTool.execute(
-      { tool: "nmap", method: "port_scan", arguments: '{"target":"10.10.10.1"}' },
+      { tool: "exploit-runner", method: "run_python", arguments: '{"script":"print(1)"}' },
       denyCtx,
     )
-    // Either permission denied or tool not found (if registry unavailable)
+    // Permission denied (registry hit) or not-found (registry unavailable in CI).
     expect(
       result.includes("Permission denied") || result.includes("not found in registry"),
     ).toBe(true)

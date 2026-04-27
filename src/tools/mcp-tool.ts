@@ -41,6 +41,18 @@ const REGISTRY_URL = "https://opensploit.ai/registry.yaml"
 const REGISTRY_DIR = path.join(os.homedir(), ".opensploit")
 const REGISTRY_PATH = path.join(REGISTRY_DIR, "registry.yaml")
 
+/**
+ * Dev-only override: point the registry loader at a local YAML file
+ * (e.g. the output of mcp-tools/scripts/build-registry.py for local
+ * development against unpushed registry changes). When set, this file
+ * is read INSTEAD of fetching from opensploit.ai. Read dynamically on
+ * every getRegistry() call so tests can mutate the env var after module
+ * load. Unset for normal operation against the real registry.
+ */
+function getDevRegistryPath(): string | undefined {
+  return process.env["OPENSPLOIT_REGISTRY_DEV_PATH"]
+}
+
 interface RegistryTool {
   name: string
   image?: string
@@ -70,9 +82,10 @@ interface RegistryTool {
   idle_timeout?: number
 }
 
-interface Registry {
+export interface Registry {
   tools: Record<string, RegistryTool>
 }
+export type { RegistryTool }
 
 let cachedRegistry: Registry | null = null
 let cacheTimestamp = 0
@@ -121,8 +134,34 @@ async function isLocalMcpServerAvailable(host: string, port: number): Promise<bo
   }
 }
 
-async function getRegistry(): Promise<Registry> {
+/**
+ * Load the tool registry (YAML) with dev-path override, remote fetch,
+ * and disk-cache fallback. Exported for other tool primitives
+ * (cli_in_container) that need to look up tool metadata by name.
+ */
+export async function getRegistry(): Promise<Registry> {
   const now = Date.now()
+
+  // Dev override takes priority over memory cache. We always re-read the
+  // file so yaml edits during pilot iteration take effect immediately
+  // without waiting for the 5-min TTL. Performance cost is a tiny disk read
+  // per call — acceptable in dev; the env var is unset in production.
+  const devPath = getDevRegistryPath()
+  if (devPath) {
+    try {
+      const text = await fs.readFile(devPath, "utf-8")
+      cachedRegistry = yaml.load(text) as Registry
+      cacheTimestamp = now
+      log.info("loaded registry from OPENSPLOIT_REGISTRY_DEV_PATH", { path: devPath })
+      return cachedRegistry
+    } catch (error) {
+      log.warn("dev registry path set but read failed — falling back to normal flow", {
+        path: devPath,
+        error: String(error),
+      })
+    }
+  }
+
   if (cachedRegistry && now - cacheTimestamp < CACHE_MAX_AGE_MS) {
     return cachedRegistry
   }
@@ -228,6 +267,21 @@ export function createMcpTool() {
 
       if (!toolDef.image && !toolDef.local) {
         return `Tool "${toolName}" does not have a Docker image or local server configured.`
+      }
+
+      // Feature 35: reject kind:cli tools — they don't have an MCP server in
+      // their Docker image, so spawning one would hang on stdio JSON-RPC.
+      // Direct the caller to the correct primitive.
+      if ((toolDef as any).kind === "cli") {
+        return `Tool "${toolName}" is kind:cli — it has no MCP server. Use one of:
+  1. Preferred: delegate to pentest/tool-runner sub-agent via Task(),
+     passing {tool: "${toolName}", operation, args}. The sub-agent builds
+     the right command from tool.yaml usage_patterns and returns a
+     structured <tool_result>.
+  2. Direct: call cli_in_container({tool: "${toolName}", command: "<args-without-binary>"}).
+
+See registry entry for "${toolName}".usage_patterns for templated
+invocations, and .target_extraction for scope-validation rules.`
       }
 
       // Method validation — forward to container for dynamic recipes

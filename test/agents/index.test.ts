@@ -8,8 +8,8 @@ describe("agents.loadAgents", () => {
 
   // --- Structural: catches missing/added agents ---
 
-  test("returns exactly 9 agents", () => {
-    expect(agentNames.length).toBe(9)
+  test("returns exactly 10 agents", () => {
+    expect(agentNames.length).toBe(10)
   })
 
   test("contains all expected agent names", () => {
@@ -23,6 +23,7 @@ describe("agents.loadAgents", () => {
       "pentest/research",
       "pentest/build",
       "pentest/captcha",
+      "pentest/tool-runner",
     ]
     for (const name of expected) {
       expect(agentNames).toContain(name)

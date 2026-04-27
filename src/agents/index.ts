@@ -187,5 +187,16 @@ export function loadAgents(): Record<string, AgentConfig> {
         question: "allow",
       },
     },
+
+    "pentest/tool-runner": {
+      mode: "subagent",
+      color: "#16a085",
+      description:
+        "Tool executor - runs one tool call via cli_in_container or mcp_tool and returns a clean <tool_result> summary. Invoked by phase agents; does not decide strategy or pivot.",
+      prompt: base + "\n\n" + readPrompt("pentest/tool-runner.txt"),
+      temperature: 0.1,
+      hidden: true,
+      permission: pentestPermission,
+    },
   }
 }
