@@ -10,6 +10,9 @@
  * shared ultrasploit state.
  */
 import { describe, test, expect, afterEach } from "bun:test"
+import { existsSync } from "fs"
+import { homedir } from "os"
+import { join } from "path"
 import { chatMessageHook } from "../../src/hooks/chat-message"
 import { permissionHook } from "../../src/hooks/permission"
 import {
@@ -17,6 +20,8 @@ import {
   isUltrasploitEnabled,
   toggleUltrasploit,
 } from "../../src/hooks/ultrasploit"
+
+const FLAG_PATH = join(homedir(), ".opensploit", "ultrasploit.flag")
 
 afterEach(() => {
   setUltrasploit(false)
@@ -134,6 +139,38 @@ describe("keyword persistence across messages", () => {
 // =============================================================================
 // 4. Multiple parts with keyword
 // =============================================================================
+
+// =============================================================================
+// 5. File-backed cross-process state
+// =============================================================================
+
+describe("flag file persistence (cross-process)", () => {
+  // The TUI plugin and server plugin run in separate Bun processes, so
+  // module-scoped state can't propagate between them. The toggle must be
+  // file-backed: setUltrasploit() writes (or deletes) the flag file, and
+  // every isUltrasploitEnabled() call re-reads it. Without this, the TUI
+  // /ultrasploit command appears to do nothing — the server keeps prompting.
+  test("setUltrasploit(true) creates the flag file at the documented path", () => {
+    setUltrasploit(true)
+    expect(existsSync(FLAG_PATH)).toBe(true)
+  })
+
+  test("setUltrasploit(false) removes the flag file", () => {
+    setUltrasploit(true)
+    expect(existsSync(FLAG_PATH)).toBe(true)
+    setUltrasploit(false)
+    expect(existsSync(FLAG_PATH)).toBe(false)
+  })
+
+  test("isUltrasploitEnabled() reflects file state on every call", () => {
+    setUltrasploit(false)
+    expect(isUltrasploitEnabled()).toBe(false)
+    setUltrasploit(true)
+    expect(isUltrasploitEnabled()).toBe(true)
+    setUltrasploit(false)
+    expect(isUltrasploitEnabled()).toBe(false)
+  })
+})
 
 describe("multiple parts with keyword", () => {
   test("only the part containing the keyword gets modified", async () => {

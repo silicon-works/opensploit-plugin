@@ -150,10 +150,8 @@ describe("Session Working Directory (REQ-AGT-016, REQ-AGT-017)", () => {
     const dir = SessionDirectory.create(ROOT)
 
     expect(existsSync(dir)).toBe(true)
-    expect(existsSync(join(dir, "findings"))).toBe(true)
-    expect(existsSync(join(dir, "artifacts"))).toBe(true)
-    expect(existsSync(join(dir, "artifacts", "screenshots"))).toBe(true)
-    expect(existsSync(join(dir, "artifacts", "loot"))).toBe(true)
+    // Apr 2026 simplification: only output/ and wordlists/ are pre-created.
+    expect(existsSync(join(dir, "output"))).toBe(true)
     expect(existsSync(join(dir, "wordlists"))).toBe(true)
   })
 

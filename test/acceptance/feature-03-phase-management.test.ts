@@ -14,6 +14,7 @@
 
 import { describe, expect, test, afterEach, beforeEach } from "bun:test"
 import { readFileSync, existsSync, writeFileSync } from "fs"
+import { join } from "path"
 import yaml from "js-yaml"
 import type { ToolContext } from "@opencode-ai/plugin"
 
@@ -723,8 +724,9 @@ describe("Feature 03: Session Directory Structure", () => {
 
     expect(dir).toContain("opensploit-session-")
     expect(existsSync(dir)).toBe(true)
-    expect(existsSync(SessionDirectory.findingsDir(sessionID))).toBe(true)
-    expect(existsSync(SessionDirectory.artifactsDir(sessionID))).toBe(true)
+    // Pre-created subdirs are output/ and wordlists/ (Apr 2026 simplification).
+    // findings/ is created lazily by writeFinding(); artifacts/ retired.
+    expect(existsSync(join(SessionDirectory.get(sessionID), "output"))).toBe(true)
     expect(existsSync(SessionDirectory.wordlistsDir(sessionID))).toBe(true)
   })
 

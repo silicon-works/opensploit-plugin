@@ -21,14 +21,22 @@ describe("session.directory", () => {
     expect(SessionDirectory.exists(testSessionID)).toBe(false)
   })
 
-  test("create creates directory with standard structure", () => {
+  test("create creates directory with output/ and wordlists/ subdirs", () => {
     const dir = SessionDirectory.create(testSessionID)
 
     expect(existsSync(dir)).toBe(true)
-    expect(existsSync(join(dir, "findings"))).toBe(true)
-    expect(existsSync(join(dir, "artifacts"))).toBe(true)
-    expect(existsSync(join(dir, "artifacts", "screenshots"))).toBe(true)
-    expect(existsSync(join(dir, "artifacts", "loot"))).toBe(true)
+    expect(existsSync(join(dir, "output"))).toBe(true)
+    expect(existsSync(join(dir, "wordlists"))).toBe(true)
+  })
+
+  test("create does not pre-create legacy subdirs (findings, artifacts)", () => {
+    // Simplification (Apr 2026): only output/ and wordlists/ are pre-created.
+    // findings/ is created lazily by writeFinding(); artifacts/ is unused.
+    const dir = SessionDirectory.create(testSessionID)
+    expect(existsSync(join(dir, "findings"))).toBe(false)
+    expect(existsSync(join(dir, "artifacts"))).toBe(false)
+    expect(existsSync(join(dir, "artifacts", "screenshots"))).toBe(false)
+    expect(existsSync(join(dir, "artifacts", "loot"))).toBe(false)
   })
 
   test("exists returns true after create", () => {

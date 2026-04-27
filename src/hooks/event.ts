@@ -14,7 +14,7 @@
  */
 
 import { createLog } from "../util/log.js"
-import { getRootSession } from "../session/hierarchy.js"
+import { getRootSession, registerRootSession } from "../session/hierarchy.js"
 import { cleanupSessionHosts } from "../tools/hosts.js"
 import {
   appendEntry,
@@ -119,8 +119,16 @@ function handleSessionCreated(event: any): void {
   const sessionID: string = session.id
   if (!sessionID) return
 
-  // Only write session.json for root sessions (no parentID)
-  if (session.parentID) return
+  // Sub-agent session — register the parent in the in-memory hierarchy so
+  // every subsequent getRootSession() call resolves to the engagement root.
+  // The fat fork populated this via Task tool integration; the plugin doesn't
+  // own Task, so we hook session.created (which exposes parentID) instead.
+  // Without this, trajectory recording fans out into one file per sub-agent
+  // session ID rather than merging into the root engagement's trajectory.
+  if (session.parentID) {
+    registerRootSession(sessionID, session.parentID)
+    return // No session.json for sub-agents (only root writes it)
+  }
 
   const rootID = getRootSession(sessionID)
 

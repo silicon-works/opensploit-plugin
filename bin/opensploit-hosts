@@ -21,7 +21,26 @@
 set -euo pipefail
 
 HOSTS_FILE="/etc/hosts"
-LOCK_FILE="/tmp/opensploit-hosts.lock"
+# /tmp is world-writable so a previous unprivileged invocation could leave a
+# stale lock file with restrictive perms — the helper (running as root via
+# sudo) would then hit "Permission denied" at the `200>"$LOCK_FILE"` redirect
+# on line ~131 below. /var/lock is root-owned on standard distros (Debian,
+# Ubuntu, Kali, Arch, RHEL); fall back to /tmp for systems where it doesn't
+# exist. Either way, ensure we own and can write it before flock.
+if [[ -d /var/lock ]]; then
+  LOCK_FILE="/var/lock/opensploit-hosts.lock"
+else
+  LOCK_FILE="/tmp/opensploit-hosts.lock"
+fi
+# Heal a stale lock file from any prior invocation: if it exists but isn't
+# writable by us (despite us being root), recreate it cleanly. Idempotent.
+if [[ -e "$LOCK_FILE" && ! -w "$LOCK_FILE" ]]; then
+  rm -f "$LOCK_FILE" 2>/dev/null || true
+fi
+: > "$LOCK_FILE" 2>/dev/null || true
+chmod 0644 "$LOCK_FILE" 2>/dev/null || true
+chown root:root "$LOCK_FILE" 2>/dev/null || true
+
 MARKER_START="# opensploit-session:"
 MARKER_END="# end-opensploit-session:"
 

@@ -276,9 +276,9 @@ describe("Feature 06: REQ-FUN-053 — Multiple Concurrent Sessions", () => {
     expect(existsSync(dir1)).toBe(true)
     expect(existsSync(dir2)).toBe(true)
 
-    // Each has its own findings/artifacts subdirs
-    expect(existsSync(join(dir1, "findings"))).toBe(true)
-    expect(existsSync(join(dir2, "findings"))).toBe(true)
+    // Each has its own pre-created subdirs (output/, wordlists/)
+    expect(existsSync(join(dir1, "output"))).toBe(true)
+    expect(existsSync(join(dir2, "output"))).toBe(true)
   })
 
   test("REQ-FUN-053: writing findings in one session does not affect another", () => {

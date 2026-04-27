@@ -50,8 +50,25 @@ const CONFIG = {
   DOCKER_IMAGE: "ghcr.io/silicon-works/mcp-tools-embedding:latest",
   /** Memory limit for Docker container (BGE-M3 FP16 needs ~2.5GB during loading) */
   DOCKER_MEMORY: "3g",
-  /** Connection timeout in milliseconds */
-  CONNECT_TIMEOUT_MS: 60_000,
+  /** Connection timeout in milliseconds.
+   *
+   * The embedding image is ~6.5 GB (BGE-M3 + Pytorch + Python). First-time
+   * `docker run` triggers a pull which takes 5–15 minutes on typical
+   * residential connections. The MCP `connect()` waits for the server's
+   * initialize response — which can't happen until the pull finishes — so
+   * this timeout has to cover the full pull. Once the image is cached, the
+   * handshake completes in ~1 second.
+   *
+   * 60_000 (the original value) failed silently in real engagements: the
+   * timeout fired before pull completed, embed() threw, search caught the
+   * error and fell back to FTS-only ranking. The image was never pulled
+   * because docker `--rm` killed the container when the parent disconnected.
+   *
+   * 900_000 (15 min) covers most connections; tighter than that risks
+   * recurring silent fallback. Looser than 30 min adds little value — at
+   * that point the image-aware-startup fix (explicit `docker pull` before
+   * connect) is the cleaner path. */
+  CONNECT_TIMEOUT_MS: 900_000,
   /** Tool call timeout in milliseconds */
   CALL_TIMEOUT_MS: 30_000,
   /** Health check interval in milliseconds */

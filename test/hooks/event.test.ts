@@ -1,5 +1,10 @@
 import { describe, test, expect } from "bun:test"
 import { eventHook } from "../../src/hooks/event"
+import {
+  getRootSession,
+  hasParent,
+  unregister,
+} from "../../src/session/hierarchy"
 
 /**
  * Tests for the event hook.
@@ -99,5 +104,41 @@ describe("hook.event", () => {
         },
       }),
     ).resolves.toBeUndefined()
+  })
+
+  // Regression: trajectory was fanning out into one file per sub-agent
+  // because registerRootSession() was never called. Without it,
+  // getRootSession(child) returns the child's own ID, so each sub-agent
+  // gets its own trajectory file instead of merging into the engagement root.
+  test("session.created with parentID registers child→root mapping in hierarchy", async () => {
+    const childID = "child-evt-test-1"
+    const rootID = "root-evt-test-1"
+    expect(getRootSession(childID)).toBe(childID) // not yet registered
+
+    await eventHook({
+      event: {
+        type: "session.created",
+        properties: {
+          info: { id: childID, parentID: rootID, time: { created: Date.now() } },
+        },
+      },
+    })
+
+    expect(hasParent(childID)).toBe(true)
+    expect(getRootSession(childID)).toBe(rootID)
+
+    unregister(childID)
+  })
+
+  test("session.created without parentID does not register a parent", async () => {
+    const rootID = "root-evt-test-2"
+    await eventHook({
+      event: {
+        type: "session.created",
+        properties: { info: { id: rootID, time: { created: Date.now() } } },
+      },
+    })
+    expect(hasParent(rootID)).toBe(false)
+    expect(getRootSession(rootID)).toBe(rootID)
   })
 })

@@ -1068,21 +1068,25 @@ describe("Session directory: adversarial", () => {
 
     const dir1 = SessionDirectory.create(sid)
 
-    // Write a file in findings
-    writeFileSync(join(dir1, "findings", "test.txt"), "hello")
+    // Write a file in output/ (Apr 2026 simplified structure)
+    writeFileSync(join(dir1, "output", "test.txt"), "hello")
 
     // Call create again
     const dir2 = SessionDirectory.create(sid)
 
     expect(dir1).toBe(dir2)
     // File should still be there (not destroyed by re-creation)
-    expect(readFileSync(join(dir2, "findings", "test.txt"), "utf-8")).toBe("hello")
+    expect(readFileSync(join(dir2, "output", "test.txt"), "utf-8")).toBe("hello")
   })
 
   test("cleanup() while files exist — removes everything", () => {
     const sid = testSessionId()
 
     const dir = SessionDirectory.create(sid)
+    // Lazy-create findings/ since the simplified create() only makes
+    // output/ and wordlists/. writeFinding would do this in real use.
+    mkdirSync(join(dir, "findings"), { recursive: true })
+    mkdirSync(join(dir, "artifacts", "loot"), { recursive: true })
 
     // Write files in various locations
     writeFileSync(join(dir, "findings", "recon.md"), "# Recon findings")

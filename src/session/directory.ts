@@ -9,18 +9,19 @@
  * - REQ-AGT-017: Cleanup when root session is deleted
  * - Sub-agents share the root session's temp directory
  *
- * Directory Structure:
+ * Directory Structure (minimal — two pre-created subdirs):
  * /tmp/opensploit-session-{id}/
  * ├── state.yaml              # Engagement state (Feature 03)
- * ├── findings/
- * │   ├── recon.md            # Reconnaissance findings
- * │   ├── enum.md             # Enumeration findings
- * │   ├── exploit.md          # Exploitation findings
- * │   └── post-exploit.md     # Post-exploitation findings
- * ├── wordlists/              # Custom wordlists for brute-forcing
- * └── artifacts/
- *     ├── screenshots/        # Screenshot evidence
- *     └── loot/               # Captured files, credentials
+ * ├── output/                 # Everything tools and the agent write
+ * │                           # (scans, dumps, scripts, findings, …)
+ * │                           # Tools that don't auto-create subdirs (nmap -oX,
+ * │                           # impacket -outputfile) write at this top level.
+ * │                           # Tools that auto-create (sqlmap --output-dir,
+ * │                           # git-dumper) can write to subdirs under here.
+ * └── wordlists/              # Downloaded wordlists (rockyou, seclists, …)
+ *                             # Inputs to brute-forcers, kept separate from
+ *                             # outputs so they aren't confused with engagement
+ *                             # artifacts.
  */
 
 import { tmpdir } from "os"
@@ -75,13 +76,13 @@ export function create(sessionID: string): string {
   if (!existsSync(dir)) {
     mkdirSync(dir, { recursive: true })
 
-    // Create standard subdirectories
-    mkdirSync(join(dir, "findings"), { recursive: true })
+    // Two pre-created subdirs. Tools that don't auto-create their output
+    // parent (nmap -oX, impacket -outputfile, sqlmap --output-dir's parent)
+    // expect output/ to exist. Tools that DO auto-create can write to
+    // subdirs under output/ (sqlmap --output-dir=/session/output/sqlmap-X).
+    // Wordlists are kept separate because they're inputs, not outputs.
+    mkdirSync(join(dir, "output"), { recursive: true })
     mkdirSync(join(dir, "wordlists"), { recursive: true })
-    mkdirSync(join(dir, "artifacts"), { recursive: true })
-    mkdirSync(join(dir, "artifacts", "screenshots"), { recursive: true })
-    mkdirSync(join(dir, "artifacts", "loot"), { recursive: true })
-    mkdirSync(join(dir, "outputs"), { recursive: true })
 
     log.info("created", { sessionID: sessionID.slice(-8), dir })
   }

@@ -73,6 +73,22 @@ describe("agents.loadAgents", () => {
     expect(recon.permission?.external_directory?.["/tmp/opensploit-session-*"]).toBe("allow")
   })
 
+  // Belt-and-suspenders: the permission system can see either the virtual
+  // /session/* path (pre-translation) or the host /tmp/opensploit-session-*
+  // path (post-translation). Both forms must be allow-listed or the agent
+  // gets prompted on every file write during an engagement.
+  test("both /session/* and /session/** are allowed for every pentest agent", () => {
+    for (const [name, agent] of Object.entries(agents)) {
+      const ext = agent.permission?.external_directory
+      expect(ext?.["/session/*"]).toBe("allow")
+      expect(ext?.["/session/**"]).toBe("allow")
+      expect(ext?.["/tmp/opensploit-session-*"]).toBe("allow")
+      expect(ext?.["/tmp/opensploit-session-*/**"]).toBe("allow")
+      // unrelated external paths still gated
+      expect(ext?.["*"]).toBe("ask")
+    }
+  })
+
   // --- Integration: prompts load correctly ---
 
   test("all agents have non-trivial prompts", () => {

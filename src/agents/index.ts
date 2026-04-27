@@ -44,10 +44,18 @@ const bashSecurityDenials: Record<string, "allow" | "ask" | "deny"> = {
 
 /**
  * External directory permissions — session dir allowed, others ask.
- * Uses /tmp/opensploit-session-* glob patterns.
+ *
+ * Two forms covered (belt-and-suspenders):
+ *   - /session/* and /session/**            — virtual path the agent emits
+ *   - /tmp/opensploit-session-*[/...]       — translated host path after
+ *                                             tool.execute.before rewrites it
+ * Whichever form the permission system sees at check-time, one of these
+ * patterns matches and grants allow without prompting the user.
  */
 const pentestExternalDir: Record<string, "allow" | "ask" | "deny"> = {
   "*": "ask",
+  "/session/*": "allow",
+  "/session/**": "allow",
   "/tmp/opensploit-session-*": "allow",
   "/tmp/opensploit-session-*/**": "allow",
 }
