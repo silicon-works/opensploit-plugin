@@ -1,5 +1,5 @@
 /**
- * Feature 09: TVAR Reasoning — Acceptance Tests
+ * TVAR Reasoning — Acceptance Tests
  *
  * Each test maps to a specific REQ-* from:
  *   opensploit-vault/requirements/09-tvar-reasoning.md
@@ -72,13 +72,13 @@ const ORCHESTRATING_AGENTS = ["post"]
 // =========================================================================
 
 describe("Structured Reasoning Framework (Section 16.1)", () => {
-  test("REQ-RSN-001: base prompt requires explicit structured reasoning for all decisions", () => {
+  test("base prompt requires explicit structured reasoning for all decisions", () => {
     // The base prompt must explicitly require TVAR reasoning
     expect(basePrompt).toContain("## Reasoning Framework (TVAR)")
     expect(basePrompt).toContain("MUST follow the TVAR pattern")
   })
 
-  test("REQ-RSN-002: base prompt defines TVAR pattern — Thought, Verify, Action, Result", () => {
+  test("base prompt defines TVAR pattern — Thought, Verify, Action, Result", () => {
     // All four core TVAR tags must be documented in the base prompt
     expect(basePrompt).toContain("### <thought>")
     expect(basePrompt).toContain("### <verify>")
@@ -86,13 +86,13 @@ describe("Structured Reasoning Framework (Section 16.1)", () => {
     expect(basePrompt).toContain("### <result>")
   })
 
-  test("REQ-RSN-002: base prompt includes <reflect> as extension of TVAR for failures", () => {
+  test("base prompt includes <reflect> as extension of TVAR for failures", () => {
     // The reflect tag is an opensploit extension to TVAR for failure recovery
     expect(basePrompt).toContain("### <reflect>")
     expect(basePrompt).toContain("MANDATORY after any failure")
   })
 
-  test("REQ-RSN-002: all combined agent prompts contain TVAR tags (via base inheritance)", () => {
+  test("all combined agent prompts contain TVAR tags (via base inheritance)", () => {
     for (const name of ALL_PENTEST_AGENTS) {
       const combined = agents[name].prompt
       expect(combined).toContain("<thought>")
@@ -102,36 +102,36 @@ describe("Structured Reasoning Framework (Section 16.1)", () => {
     }
   })
 
-  test("REQ-RSN-003: base prompt forbids tool invocation without preceding reasoning", () => {
+  test("base prompt forbids tool invocation without preceding reasoning", () => {
     expect(basePrompt).toContain(
       "NEVER invoke tools without preceding TVAR reasoning"
     )
   })
 
-  test("REQ-RSN-003: master prompt reinforces 'NEVER invoke without Thought and Verify'", () => {
+  test("master prompt reinforces 'NEVER invoke without Thought and Verify'", () => {
     expect(masterPrompt).toContain(
       "NEVER invoke a tool without completing the Thought and Verify steps first"
     )
   })
 
-  test("REQ-RSN-004: verify step checks tool appropriateness (base prompt)", () => {
+  test("verify step checks tool appropriateness (base prompt)", () => {
     // The <verify> section in base prompt must reference tool selection
     expect(basePrompt).toContain("Is this the right tool for the task?")
     expect(basePrompt).toContain("Have I searched the tool registry first?")
     expect(basePrompt).toContain("Am I following MCP-first policy?")
   })
 
-  test("REQ-RSN-004: verify step checks safety and scope (base prompt)", () => {
+  test("verify step checks safety and scope (base prompt)", () => {
     expect(basePrompt).toContain("Is this approach safe and within scope?")
   })
 
-  test("REQ-RSN-005: result step instructs analysis of tool output (base prompt)", () => {
+  test("result step instructs analysis of tool output (base prompt)", () => {
     // The <result> section must instruct analysis before next cycle
     expect(basePrompt).toContain("What did I learn?")
     expect(basePrompt).toContain("What should I do next?")
   })
 
-  test("REQ-RSN-005: result step checks todo advancement (base prompt)", () => {
+  test("result step checks todo advancement (base prompt)", () => {
     expect(basePrompt).toContain(
       "Did this advance my current todo step?"
     )
@@ -143,22 +143,22 @@ describe("Structured Reasoning Framework (Section 16.1)", () => {
 // =========================================================================
 
 describe("Strategic Planning (Section 16.2)", () => {
-  test("REQ-RSN-010: master prompt requires initial attack plan at session start", () => {
+  test("master prompt requires initial attack plan at session start", () => {
     // The master prompt must instruct creating an attack plan
     expect(masterPrompt).toContain("Attack Plan Creation")
     expect(masterPrompt).toContain("attackPlan")
   })
 
-  test("REQ-RSN-010: base prompt requires TodoWrite at session start", () => {
+  test("base prompt requires TodoWrite at session start", () => {
     expect(basePrompt).toContain("At the START of your session, create a todo list")
     expect(basePrompt).toContain("TodoWrite")
   })
 
-  test("REQ-RSN-011: master prompt instructs plan updates as findings emerge", () => {
+  test("master prompt instructs plan updates as findings emerge", () => {
     expect(masterPrompt).toContain("Update step status as agents work")
   })
 
-  test("REQ-RSN-012: master prompt maintains prioritized attack vectors", () => {
+  test("master prompt maintains prioritized attack vectors", () => {
     // The master prompt should reference prioritized attack vectors or steps
     expect(masterPrompt).toContain("attackPlan")
     // Attack plan has steps with status tracking
@@ -166,7 +166,7 @@ describe("Strategic Planning (Section 16.2)", () => {
     expect(masterPrompt).toContain("pending")
   })
 
-  test("REQ-RSN-013: plan changes require reasoning (verify block alignment)", () => {
+  test("plan changes require reasoning (verify block alignment)", () => {
     // The exploit and build prompts require plan step alignment in verify block
     expect(phasePrompts.exploit).toContain("Plan step alignment")
     expect(phasePrompts.build).toContain("Plan step alignment")
@@ -178,32 +178,32 @@ describe("Strategic Planning (Section 16.2)", () => {
 // =========================================================================
 
 describe("Failure Recovery & Adaptation (Section 16.3)", () => {
-  test("REQ-RSN-020: base prompt requires failure analysis via <reflect>", () => {
+  test("base prompt requires failure analysis via <reflect>", () => {
     expect(basePrompt).toContain("Root cause hypothesis")
     expect(basePrompt).toContain("Why did this fail?")
   })
 
-  test("REQ-RSN-020: <reflect> includes pattern check for shared root causes", () => {
+  test("<reflect> includes pattern check for shared root causes", () => {
     expect(basePrompt).toContain("Pattern check")
     expect(basePrompt).toContain(
       "Do my recent failures share this same root cause?"
     )
   })
 
-  test("REQ-RSN-021: base prompt forbids repeating identical failed approaches", () => {
+  test("base prompt forbids repeating identical failed approaches", () => {
     expect(basePrompt).toContain(
       "Does this action advance my current todo step, or am I repeating a failed approach?"
     )
   })
 
-  test("REQ-RSN-021: base prompt warns against semantic loops (surface variations)", () => {
+  test("base prompt warns against semantic loops (surface variations)", () => {
     expect(basePrompt).toContain("semantic loop")
     expect(basePrompt).toContain(
       "cosmetically different approaches"
     )
   })
 
-  test("REQ-RSN-021: master prompt tracks failedAttempts in engagement state", () => {
+  test("master prompt tracks failedAttempts in engagement state", () => {
     expect(masterPrompt).toContain("failedAttempts")
     // Master prompt checks failedAttempts before retrying
     expect(masterPrompt).toContain(
@@ -211,19 +211,19 @@ describe("Failure Recovery & Adaptation (Section 16.3)", () => {
     )
   })
 
-  test("REQ-RSN-022: base prompt instructs searching for alternatives after failure", () => {
+  test("base prompt instructs searching for alternatives after failure", () => {
     // After failures, agents should search for alternative tools/methods
     expect(basePrompt).toContain("pattern_search")
     expect(basePrompt).toContain("failedAttempts")
   })
 
-  test("REQ-RSN-022: base prompt instructs alternative approach after stall", () => {
+  test("base prompt instructs alternative approach after stall", () => {
     expect(basePrompt).toContain(
       "next `<thought>` must address the ROOT CAUSE"
     )
   })
 
-  test("REQ-RSN-023: base prompt addresses stalled progress escalation", () => {
+  test("base prompt addresses stalled progress escalation", () => {
     // After 3+ attempts without progress, agents should delegate or escalate
     expect(basePrompt).toContain("3+ attempts at the same sub-goal without progress")
     expect(basePrompt).toContain(
@@ -231,11 +231,11 @@ describe("Failure Recovery & Adaptation (Section 16.3)", () => {
     )
   })
 
-  test("REQ-RSN-023: base prompt instructs marking blocked steps as failed", () => {
+  test("base prompt instructs marking blocked steps as failed", () => {
     expect(basePrompt).toContain("mark it \"failed\" and pivot")
   })
 
-  test("REQ-RSN-020: master prompt has mandatory pivot triggers table", () => {
+  test("master prompt has mandatory pivot triggers table", () => {
     expect(masterPrompt).toContain("Mandatory Pivot Triggers")
     expect(masterPrompt).toContain("Same technique in `failedAttempts` 2+ times")
   })

@@ -2,35 +2,30 @@
  * Features 12, 17, 18, 19, 20 — Combined Acceptance Tests (Gaps Only)
  *
  * These five smaller features are largely covered by existing tests:
- *   - Feature 02 tests verify agent existence, prompts, permissions for all 9 agents
- *   - Feature 03 tests verify engagement state schema (attackPlan, failedAttempts, credentials)
+ *   - Tests verify agent existence, prompts, permissions for all 9 agents
+ *   - Tests verify engagement state schema (attackPlan, failedAttempts, credentials)
  *   - agents/index.test.ts verifies structural correctness
  *
  * This file covers GAPS not addressed elsewhere:
  *
- * Feature 12 (Reporting):
- *   - Report prompt has severity rating system, evidence/remediation templates
+ * Reporting: *   - Report prompt has severity rating system, evidence/remediation templates
  *   - Report agent denies all bash (security: no tool execution)
  *   - Report prompt reads from state.yaml AND findings/*.md
  *
- * Feature 17 (Failure Escalation — ARCHIVED):
- *   - failedAttempts tracking in state (schema+persistence covered in F03)
+ * Failure Escalation — ARCHIVED: *   - failedAttempts tracking in state (schema+persistence covered in F03)
  *   - Master prompt references failedAttempts for retry discipline
  *   - Escalation triggers after 2+ failures of same technique in prompt
  *
- * Feature 18 (Attack Plan Tracking):
- *   - Attack plan schema with step statuses (schema+persistence covered in F03)
+ * Attack Plan Tracking: *   - Attack plan schema with step statuses (schema+persistence covered in F03)
  *   - Master prompt references attackPlan for step tracking
  *   - Subagent prompts reference Attack Plan Compliance
  *   - Attack plan step source field in schema
  *
- * Feature 19 (Credential & Session Resilience):
- *   - Credential schema fields: hash, privileged, source, validated
+ * Credential & Session Resilience: *   - Credential schema fields: hash, privileged, source, validated
  *   - Schema uses .passthrough() for LLM flexibility (authMethod, lastUsed, etc.)
  *   - Credential dedup by username+service (covered in F03)
  *
- * Feature 20 (pentest/build Subagent):
- *   - Build prompt has FIND->BUILD->TEST->RETURN workflow
+ * pentest/build Subagent: *   - Build prompt has FIND->BUILD->TEST->RETURN workflow
  *   - Build agent has correct permissions (pentestPermission, not report-style)
  *   - Build prompt references session directory artifacts
  *   - Master prompt delegates to pentest/build
@@ -90,12 +85,12 @@ function uniqueSessionID(prefix = "misc"): string {
 }
 
 // =============================================================================
-// Feature 12: Reporting
+// Reporting
 // =============================================================================
 
-describe("Feature 12: Reporting Agent", () => {
+describe("Reporting Agent", () => {
 
-  test("REQ-FUN-070: report prompt instructs reading state.yaml for structured findings", () => {
+  test("report prompt instructs reading state.yaml for structured findings", () => {
     expect(reportPrompt).toContain("state.yaml")
     expect(reportPrompt).toContain("Engagement State")
     // Must read from BOTH structured and prose sources
@@ -103,7 +98,7 @@ describe("Feature 12: Reporting Agent", () => {
     expect(reportPrompt).toContain("Compile from BOTH sources")
   })
 
-  test("REQ-FUN-071: report prompt includes severity rating system with CVSS ranges", () => {
+  test("report prompt includes severity rating system with CVSS ranges", () => {
     expect(reportPrompt).toContain("Severity Rating")
     expect(reportPrompt).toContain("Critical")
     expect(reportPrompt).toContain("9.0 - 10.0")
@@ -116,7 +111,7 @@ describe("Feature 12: Reporting Agent", () => {
     expect(reportPrompt).toContain("Info")
   })
 
-  test("REQ-FUN-072: report prompt includes evidence and reproduction templates", () => {
+  test("report prompt includes evidence and reproduction templates", () => {
     // Finding template must include evidence and remediation sections
     expect(reportPrompt).toContain("### Evidence")
     expect(reportPrompt).toContain("### Remediation")
@@ -127,7 +122,7 @@ describe("Feature 12: Reporting Agent", () => {
     expect(reportPrompt).toContain("CVE")
   })
 
-  test("REQ-FUN-070: report prompt includes executive summary template", () => {
+  test("report prompt includes executive summary template", () => {
     expect(reportPrompt).toContain("Executive Summary")
     expect(reportPrompt).toContain("Engagement Overview")
     expect(reportPrompt).toContain("Key Findings")
@@ -135,19 +130,19 @@ describe("Feature 12: Reporting Agent", () => {
     expect(reportPrompt).toContain("Strategic Recommendations")
   })
 
-  test("REQ-FUN-070: report agent denies ALL bash to prevent tool execution", () => {
+  test("report agent denies ALL bash to prevent tool execution", () => {
     // Report agent should have no bash access — it only reads and writes
     const reportBash = agents["pentest/report"].permission?.bash
     expect(reportBash).toEqual({ "*": "deny" })
   })
 
-  test("REQ-FUN-070: report prompt instructs file output naming convention", () => {
+  test("report prompt instructs file output naming convention", () => {
     expect(reportPrompt).toContain("pentest-report-")
     expect(reportPrompt).toContain("pentest-executive-summary-")
     expect(reportPrompt).toContain("pentest-findings-")
   })
 
-  test("REQ-FUN-070: report prompt includes report generation process (ordered steps)", () => {
+  test("report prompt includes report generation process (ordered steps)", () => {
     expect(reportPrompt).toContain("Gather Information")
     expect(reportPrompt).toContain("Categorize Findings")
     expect(reportPrompt).toContain("Write Executive Summary")
@@ -155,14 +150,14 @@ describe("Feature 12: Reporting Agent", () => {
     expect(reportPrompt).toContain("Create Remediation Roadmap")
   })
 
-  test("REQ-FUN-070: report prompt includes quality checklist", () => {
+  test("report prompt includes quality checklist", () => {
     expect(reportPrompt).toContain("Quality Checklist")
     expect(reportPrompt).toContain("All findings have severity ratings")
     expect(reportPrompt).toContain("Evidence is included")
     expect(reportPrompt).toContain("No sensitive data is exposed")
   })
 
-  test("REQ-FUN-070: report prompt includes evidence handling guidance", () => {
+  test("report prompt includes evidence handling guidance", () => {
     expect(reportPrompt).toContain("Evidence Handling")
     expect(reportPrompt).toContain("Sanitize")
     expect(reportPrompt).toContain("placeholders")
@@ -170,17 +165,17 @@ describe("Feature 12: Reporting Agent", () => {
 })
 
 // =============================================================================
-// Feature 17: Failure Escalation Protocol (ARCHIVED — prompt-based approach)
+// Failure escalation: master prompt tracks failedAttempts in engagement state
 // =============================================================================
 
-describe("Feature 17: Failure Escalation (prompt-level)", () => {
+describe("failure escalation tracking", () => {
 
-  test("REQ-ESC-001: master prompt tracks failedAttempts in engagement state", () => {
+  test("master prompt tracks failedAttempts in engagement state", () => {
     // Master prompt references failedAttempts for tracking
     expect(masterPrompt).toContain("failedAttempts")
   })
 
-  test("REQ-ESC-002: master prompt triggers escalation after 2+ failures of same technique", () => {
+  test("master prompt triggers escalation after 2+ failures of same technique", () => {
     // The master prompt should reference the 2+ failure threshold
     expect(masterPrompt).toContain("failedAttempts")
     expect(masterPrompt).toContain("2+")
@@ -188,49 +183,49 @@ describe("Feature 17: Failure Escalation (prompt-level)", () => {
     expect(masterPrompt).toContain("blocked")
   })
 
-  test("REQ-ESC-003: master prompt presents escalation options (move to next plan step)", () => {
+  test("master prompt presents escalation options (move to next plan step)", () => {
     // After escalation, the prompt directs agent to move to next attackPlan step
     expect(masterPrompt).toContain("next `attackPlan` step")
   })
 
-  test("REQ-ESC-001: base prompt instructs recording root cause to failedAttempts", () => {
+  test("base prompt instructs recording root cause to failedAttempts", () => {
     // Base prompt should instruct agents to record failures
     expect(basePrompt).toContain("failedAttempts")
     expect(basePrompt).toContain("Record the root cause")
   })
 
-  test("REQ-ESC-006: master prompt retry discipline section references engagement state", () => {
+  test("master prompt retry discipline section references engagement state", () => {
     expect(masterPrompt).toContain("Retry Discipline")
     // Should check engagement state before retrying
     expect(masterPrompt).toContain("Check `failedAttempts` in engagement state")
     expect(masterPrompt).toContain("BLOCKED")
   })
 
-  test("REQ-ESC-002: master prompt has anti-pattern for ignoring attackPlan steps", () => {
+  test("master prompt has anti-pattern for ignoring attackPlan steps", () => {
     // Explicitly calls out ignoring attackPlan as an anti-pattern
     expect(masterPrompt).toContain("Ignoring attackPlan steps")
   })
 })
 
 // =============================================================================
-// Feature 18: Attack Plan Tracking
+// Attack Plan Tracking
 // =============================================================================
 
-describe("Feature 18: Attack Plan in Prompts", () => {
+describe("Attack Plan in Prompts", () => {
 
-  test("REQ-PLN-001: master prompt instructs creating attack plan after research returns", () => {
+  test("master prompt instructs creating attack plan after research returns", () => {
     expect(masterPrompt).toContain("Attack Plan Creation")
     expect(masterPrompt).toContain("after research returns")
     expect(masterPrompt).toContain("IMMEDIATELY create an attack plan")
   })
 
-  test("REQ-PLN-001: master prompt shows attackPlan structure in update_engagement_state call", () => {
+  test("master prompt shows attackPlan structure in update_engagement_state call", () => {
     expect(masterPrompt).toContain("attackPlan")
     expect(masterPrompt).toContain("title:")
     expect(masterPrompt).toContain("source:")
   })
 
-  test("REQ-PLN-003: attack plan step schema includes source field", () => {
+  test("attack plan step schema includes source field", () => {
     // The AttackStepSchema should support source to track where a step came from
     // Verify by persisting and loading state with source field
     const state: EngagementState = {
@@ -249,38 +244,38 @@ describe("Feature 18: Attack Plan in Prompts", () => {
     expect(result.attackPlan?.steps![1].source).toBe("enumeration")
   })
 
-  test("REQ-PLN-006: master prompt uses attackPlan in strategic checkpoint", () => {
+  test("master prompt uses attackPlan in strategic checkpoint", () => {
     // Strategic checkpoint should reference attackPlan
     expect(masterPrompt).toContain("attackPlan")
     expect(masterPrompt).toContain("Check attackPlan")
     expect(masterPrompt).toContain("steps remain")
   })
 
-  test("REQ-PLN-001: exploit subagent prompt includes Attack Plan Compliance section", () => {
+  test("exploit subagent prompt includes Attack Plan Compliance section", () => {
     expect(exploitPrompt).toContain("Attack Plan Compliance")
     expect(exploitPrompt).toContain("attackPlan")
     expect(exploitPrompt).toContain("update_engagement_state")
   })
 
-  test("REQ-PLN-001: build subagent prompt includes Attack Plan Compliance section", () => {
+  test("build subagent prompt includes Attack Plan Compliance section", () => {
     expect(buildPrompt).toContain("Attack Plan Compliance")
     expect(buildPrompt).toContain("attackPlan")
     expect(buildPrompt).toContain("read_engagement_state")
   })
 
-  test("REQ-PLN-004: master prompt supports backup promotion (untried steps prioritized)", () => {
+  test("master prompt supports backup promotion (untried steps prioritized)", () => {
     expect(masterPrompt).toContain("PRIORITIZE untried plan steps")
   })
 })
 
-describe("Feature 18: Attack Plan Schema", () => {
+describe("Attack Plan Schema", () => {
   let sessionID: string
 
   afterEach(() => {
     SessionDirectory.cleanup(sessionID)
   })
 
-  test("REQ-PLN-003: attack step notes field survives round-trip", async () => {
+  test("attack step notes field survives round-trip", async () => {
     sessionID = uniqueSessionID("plan-notes")
     const { ctx } = makeContext(sessionID)
     await updateTool.execute({
@@ -300,7 +295,7 @@ describe("Feature 18: Attack Plan Schema", () => {
     expect(state.attackPlan?.steps![1].notes).toBe("Jinja2 detected")
   })
 
-  test("REQ-PLN-003: attack step status enum supports all required values", async () => {
+  test("attack step status enum supports all required values", async () => {
     sessionID = uniqueSessionID("plan-status")
     const { ctx } = makeContext(sessionID)
 
@@ -326,10 +321,10 @@ describe("Feature 18: Attack Plan Schema", () => {
 })
 
 // =============================================================================
-// Feature 19: Credential & Session Resilience
+// Credential & Session Resilience
 // =============================================================================
 
-describe("Feature 19: Credential Schema Completeness", () => {
+describe("Credential Schema Completeness", () => {
 
   test("REQ-CRD-001/011: credential schema supports hash field for hash-based auth", () => {
     // Verify hash field persists through mergeState
@@ -344,7 +339,7 @@ describe("Feature 19: Credential Schema Completeness", () => {
     expect(result.credentials![0].hash).toContain("aad3b435b51404ee")
   })
 
-  test("REQ-CRD-008: credential schema supports privileged field", () => {
+  test("credential schema supports privileged field", () => {
     const state: EngagementState = {
       credentials: [
         { username: "root", password: "toor", service: "ssh", privileged: true },
@@ -356,7 +351,7 @@ describe("Feature 19: Credential Schema Completeness", () => {
     expect(result.credentials![1].privileged).toBe(false)
   })
 
-  test("REQ-CRD-001: credential schema supports source field for discovery method", () => {
+  test("credential schema supports source field for discovery method", () => {
     const state: EngagementState = {
       credentials: [
         { username: "admin", password: "admin123", service: "http", source: "bruteforce" },
@@ -402,7 +397,7 @@ describe("Feature 19: Credential Schema Completeness", () => {
     SessionDirectory.cleanup(sessionID)
   })
 
-  test("REQ-CRD-006: multiple credentials for same user on different services coexist", () => {
+  test("multiple credentials for same user on different services coexist", () => {
     const existing: EngagementState = {
       credentials: [
         { username: "admin", password: "pass1", service: "ssh" },
@@ -423,7 +418,7 @@ describe("Feature 19: Credential Schema Completeness", () => {
     expect(services).toContain("mysql")
   })
 
-  test("REQ-CRD-001: credential update merges new fields onto existing entry", () => {
+  test("credential update merges new fields onto existing entry", () => {
     const existing: EngagementState = {
       credentials: [
         { username: "admin", password: "secret", service: "ssh" },
@@ -443,12 +438,12 @@ describe("Feature 19: Credential Schema Completeness", () => {
 })
 
 // =============================================================================
-// Feature 20: pentest/build Subagent
+// pentest/build Subagent
 // =============================================================================
 
-describe("Feature 20: pentest/build Subagent", () => {
+describe("pentest/build Subagent", () => {
 
-  test("REQ-BLD-001: build prompt instructs searching for existing exploits before building", () => {
+  test("build prompt instructs searching for existing exploits before building", () => {
     // Priority 1: Find Existing Exploit
     expect(buildPrompt).toContain("Find Existing Exploit")
     expect(buildPrompt).toContain("Search before building")
@@ -457,7 +452,7 @@ describe("Feature 20: pentest/build Subagent", () => {
     expect(buildPrompt).toContain("Building what already exists")
   })
 
-  test("REQ-BLD-002: build prompt mandates testing before returning", () => {
+  test("build prompt mandates testing before returning", () => {
     expect(buildPrompt).toContain("Testing Standards")
     expect(buildPrompt).toContain("Test before returning")
     expect(buildPrompt).toContain("do not return untested code")
@@ -467,7 +462,7 @@ describe("Feature 20: pentest/build Subagent", () => {
     expect(buildPrompt).toContain("Web exploit")
   })
 
-  test("REQ-BLD-003: build prompt instructs returning artifacts with usage instructions", () => {
+  test("build prompt instructs returning artifacts with usage instructions", () => {
     expect(buildPrompt).toContain("Usage")
     expect(buildPrompt).toContain("usage instructions")
     // Output format section
@@ -477,7 +472,7 @@ describe("Feature 20: pentest/build Subagent", () => {
     expect(buildPrompt).toContain("### Usage")
   })
 
-  test("REQ-BLD-004: build agent uses shared pentestPermission (not custom)", () => {
+  test("build agent uses shared pentestPermission (not custom)", () => {
     const buildAgent = agents["pentest/build"]
     // Should have security tool bash denials like other pentest agents
     expect(buildAgent.permission?.bash?.["nmap*"]).toBe("deny")
@@ -488,16 +483,16 @@ describe("Feature 20: pentest/build Subagent", () => {
     expect(buildAgent.permission?.bash).not.toEqual({ "*": "deny" })
   })
 
-  test("REQ-BLD-005: build prompt instructs writing artifacts to session directory", () => {
+  test("build prompt instructs writing artifacts to session directory", () => {
     expect(buildPrompt).toContain("{sessionDir}/artifacts/")
     expect(buildPrompt).toContain("Write artifacts to")
   })
 
-  test("REQ-BLD-006: master prompt delegates to pentest/build", () => {
+  test("master prompt delegates to pentest/build", () => {
     expect(masterPrompt).toContain("pentest/build")
   })
 
-  test("REQ-BLD-001: build prompt has priority-ordered workflow (0: Research, 1: Find, 2: Adapt, 3: Build)", () => {
+  test("build prompt has priority-ordered workflow (0: Research, 1: Find, 2: Adapt, 3: Build)", () => {
     // Priority 0 comes before Priority 1 in the text
     const researchIdx = buildPrompt.indexOf("Priority 0: Research Before Building")
     const findIdx = buildPrompt.indexOf("Priority 1: Find Existing Exploit")
@@ -513,7 +508,7 @@ describe("Feature 20: pentest/build Subagent", () => {
     expect(adaptIdx).toBeLessThan(buildIdx)
   })
 
-  test("REQ-BLD-002: build prompt has TVAR reasoning requirement", () => {
+  test("build prompt has TVAR reasoning requirement", () => {
     expect(buildPrompt).toContain("TVAR Reasoning (REQUIRED)")
     expect(buildPrompt).toContain("<thought>")
     expect(buildPrompt).toContain("<verify>")
@@ -521,17 +516,20 @@ describe("Feature 20: pentest/build Subagent", () => {
     expect(buildPrompt).toContain("<result>")
   })
 
-  test("REQ-BLD-003: build prompt includes handoff instructions", () => {
+  test("build prompt includes handoff instructions", () => {
     expect(buildPrompt).toContain("Handoff")
     expect(buildPrompt).toContain("Return tested artifact to caller")
     expect(buildPrompt).toContain("what requires target testing")
   })
 
-  test("REQ-BLD-005: build prompt includes dynamic recipe creation workflow", () => {
-    // Feature 28 integration — build agent can create tool recipes
-    expect(buildPrompt).toContain("tool_recipes")
-    expect(buildPrompt).toContain("recipe")
-    expect(buildPrompt).toContain("MCP server hot-reloads")
+  test("build prompt includes custom-exploit / wrapper workflow", () => {
+    // Apr 2026: Feature 28 dynamic recipe pattern was retired (0 recipe writes
+    // across 17 engagements; framework MCPs all migrated to kind:cli). Build
+    // agent now uses Write tool + cli_in_container with /session/exploits/
+    // scripts. The new section name is "Custom Exploit / Wrapper Workflow".
+    expect(buildPrompt).toContain("Custom Exploit / Wrapper Workflow")
+    expect(buildPrompt).toContain("/session/exploits/")
+    expect(buildPrompt).toContain("cli_in_container")
   })
 })
 

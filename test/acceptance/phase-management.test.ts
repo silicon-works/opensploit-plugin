@@ -1,5 +1,5 @@
 /**
- * Feature 03: Phase Management — Acceptance Tests
+ * Phase Management — Acceptance Tests
  *
  * Each test maps to a specific REQ-* from:
  *   opensploit-vault/requirements/03-phase-management.md
@@ -67,7 +67,7 @@ function uniqueSessionID(prefix = "feat03"): string {
 // 1. Engagement State Schema — All Required Fields (REQ-FUN-001..005 state fields)
 // =============================================================================
 
-describe("Feature 03: Engagement State Schema", () => {
+describe("Engagement State Schema", () => {
   const sessionID = uniqueSessionID("schema")
 
   afterEach(() => {
@@ -139,8 +139,8 @@ describe("Feature 03: Engagement State Schema", () => {
 // 2. Merge Semantics — Gaps not covered by engagement-state.test.ts
 // =============================================================================
 
-describe("Feature 03: Merge Semantics (gap coverage)", () => {
-  test("REQ state.yaml §mergeState: files array appends without deduplication", () => {
+describe("merge semantics", () => {
+  test("state.yaml mergeState: files array appends without deduplication", () => {
     const existing: EngagementState = {
       files: [{ path: "/etc/passwd", type: "credential" }],
     }
@@ -261,7 +261,7 @@ describe("Feature 03: Merge Semantics (gap coverage)", () => {
 // 3. Failed Attempts Tracking (Doc §failedAttempts)
 // =============================================================================
 
-describe("Feature 03: Failed Attempts Tracking", () => {
+describe("Failed Attempts Tracking", () => {
   let sessionID: string
 
   beforeEach(() => {
@@ -334,7 +334,7 @@ describe("Feature 03: Failed Attempts Tracking", () => {
 // 4. State Persistence and YAML Round-Trip
 // =============================================================================
 
-describe("Feature 03: State Persistence", () => {
+describe("State Persistence", () => {
   let sessionID: string
 
   beforeEach(() => {
@@ -405,7 +405,7 @@ describe("Feature 03: State Persistence", () => {
 // 5. Phase Gating Warns About Skipped Phases
 // =============================================================================
 
-describe("Feature 03: Phase Gating Warnings", () => {
+describe("Phase Gating Warnings", () => {
   let sessionID: string
 
   beforeEach(() => {
@@ -413,7 +413,7 @@ describe("Feature 03: Phase Gating Warnings", () => {
     PhaseGating.clearSession(sessionID)
   })
 
-  test("REQ-FUN-006: phase gating warns when jumping to exploitation without recon+enum", () => {
+  test("phase gating warns when jumping to exploitation without recon+enum", () => {
     const result = PhaseGating.checkToolInvocation(sessionID, "sqlmap")
     expect(result.warning).toBeDefined()
     expect(result.warning).toContain("PHASE WARNING")
@@ -422,7 +422,7 @@ describe("Feature 03: Phase Gating Warnings", () => {
     expect(result.phase).toBe("exploitation")
   })
 
-  test("REQ-FUN-006: no warning when phases are completed in order", () => {
+  test("no warning when phases are completed in order", () => {
     // Do recon
     const r1 = PhaseGating.checkToolInvocation(sessionID, "nmap")
     expect(r1.warning).toBeUndefined()
@@ -440,7 +440,7 @@ describe("Feature 03: Phase Gating Warnings", () => {
     expect(r4.warning).toBeUndefined()
   })
 
-  test("REQ-FUN-006: cyclical workflow — returning to earlier phase after later ones is allowed", () => {
+  test("cyclical workflow — returning to earlier phase after later ones is allowed", () => {
     // Complete recon, enum, exploit
     PhaseGating.recordPhase(sessionID, "reconnaissance")
     PhaseGating.recordPhase(sessionID, "enumeration")
@@ -451,7 +451,7 @@ describe("Feature 03: Phase Gating Warnings", () => {
     expect(result.warning).toBeUndefined()
   })
 
-  test("REQ-FUN-006: warnings are advisory only (not blocking)", () => {
+  test("warnings are advisory only (not blocking)", () => {
     // The doc explicitly says: "no hardcoded enforcement, no automatic transitions, and no phase gating"
     // Phase gating only WARNS — checkToolInvocation always returns the phase, never blocks
     const result = PhaseGating.checkToolInvocation(sessionID, "hydra")
@@ -464,7 +464,7 @@ describe("Feature 03: Phase Gating Warnings", () => {
 // 6. State Shared Across Parent/Child Sessions via Root Session
 // =============================================================================
 
-describe("Feature 03: State Sharing via Root Session", () => {
+describe("State Sharing via Root Session", () => {
   const rootID = uniqueSessionID("root")
   const childA = uniqueSessionID("childA")
   const childB = uniqueSessionID("childB")
@@ -546,7 +546,7 @@ describe("Feature 03: State Sharing via Root Session", () => {
 // 7. Access Level Tracking (none → user → root)
 // =============================================================================
 
-describe("Feature 03: Access Level Tracking", () => {
+describe("Access Level Tracking", () => {
   let sessionID: string
 
   beforeEach(() => {
@@ -613,7 +613,7 @@ describe("Feature 03: Access Level Tracking", () => {
 // 8. Attack Plan Tracking with Step Status
 // =============================================================================
 
-describe("Feature 03: Attack Plan Tracking", () => {
+describe("Attack Plan Tracking", () => {
   let sessionID: string
 
   beforeEach(() => {
@@ -708,7 +708,7 @@ describe("Feature 03: Attack Plan Tracking", () => {
 // 9. Session Directory Structure
 // =============================================================================
 
-describe("Feature 03: Session Directory Structure", () => {
+describe("Session Directory Structure", () => {
   let sessionID: string
 
   beforeEach(() => {
@@ -719,7 +719,7 @@ describe("Feature 03: Session Directory Structure", () => {
     SessionDirectory.cleanup(sessionID)
   })
 
-  test("REQ-AGT-016: session directory created at /tmp/opensploit-session-{id}/ with standard subdirs", () => {
+  test("session directory created at /tmp/opensploit-session-{id}/ with standard subdirs", () => {
     const dir = SessionDirectory.create(sessionID)
 
     expect(dir).toContain("opensploit-session-")
@@ -754,7 +754,7 @@ describe("Feature 03: Session Directory Structure", () => {
     expect(SessionDirectory.readFinding(sessionID, "post-exploit")).toContain("Privesc done")
   })
 
-  test("REQ-AGT-017: cleanup removes entire session directory", () => {
+  test("cleanup removes entire session directory", () => {
     SessionDirectory.create(sessionID)
     SessionDirectory.writeFinding(sessionID, "recon", "test")
 
@@ -769,7 +769,7 @@ describe("Feature 03: Session Directory Structure", () => {
 // 10. translateSessionPath
 // =============================================================================
 
-describe("Feature 03: translateSessionPath", () => {
+describe("translateSessionPath", () => {
   let sessionID: string
 
   beforeEach(() => {
@@ -814,7 +814,7 @@ describe("Feature 03: translateSessionPath", () => {
 // 11. State History and Change Detection (Doc 13 integration)
 // =============================================================================
 
-describe("Feature 03: State History and Change Detection", () => {
+describe("State History and Change Detection", () => {
   let sessionID: string
 
   beforeEach(() => {
@@ -887,7 +887,7 @@ describe("Feature 03: State History and Change Detection", () => {
 // 12. Phase Definitions — Canonical Values
 // =============================================================================
 
-describe("Feature 03: Phase Definitions", () => {
+describe("Phase Definitions", () => {
   test("REQ-FUN-001..005: all five phases exist with canonical values", () => {
     // The doc specifies canonical values: reconnaissance, enumeration, exploitation,
     // post_exploitation, reporting
@@ -914,7 +914,7 @@ describe("Feature 03: Phase Definitions", () => {
 // 13. Tool Failure Reset
 // =============================================================================
 
-describe("Feature 03: Tool Failure Management", () => {
+describe("Tool Failure Management", () => {
   let sessionID: string
 
   beforeEach(() => {
@@ -955,7 +955,7 @@ describe("Feature 03: Tool Failure Management", () => {
 // 14. Broken Tools Warning in Context Injection
 // =============================================================================
 
-describe("Feature 03: Broken Tools Warning", () => {
+describe("Broken Tools Warning", () => {
   let sessionID: string
 
   beforeEach(() => {

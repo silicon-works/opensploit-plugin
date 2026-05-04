@@ -1,5 +1,5 @@
 /**
- * Feature 05: Output Store -- Acceptance Tests
+ * Output Store -- Acceptance Tests
  *
  * Each test maps to a specific REQ-* from:
  *   opensploit-vault/requirements/05-output-store.md
@@ -91,8 +91,8 @@ afterEach(() => {
 // REQ-ARC-026: read_tool_output built-in tool
 // ===========================================================================
 
-describe("REQ-ARC-026: read_tool_output tool entry point", () => {
-  test("REQ-ARC-026: executeReadToolOutput returns formatted header with tool and query info", async () => {
+describe("read_tool_output tool entry point", () => {
+  test("executeReadToolOutput returns formatted header with tool and query info", async () => {
     const sid = testSessionId("026-header")
     sessionsToClean.push(sid)
 
@@ -119,7 +119,7 @@ describe("REQ-ARC-026: read_tool_output tool entry point", () => {
     expect(result.output).toContain("| Port |")
   })
 
-  test("REQ-ARC-026: executeReadToolOutput returns helpful message for expired/missing output", async () => {
+  test("executeReadToolOutput returns helpful message for expired/missing output", async () => {
     const sid = testSessionId("026-notfound")
     sessionsToClean.push(sid)
 
@@ -134,7 +134,7 @@ describe("REQ-ARC-026: read_tool_output tool entry point", () => {
     expect(result.output).toContain("Troubleshooting")
   })
 
-  test("REQ-ARC-026: executeReadToolOutput resolves sub-agent session to root session", async () => {
+  test("executeReadToolOutput resolves sub-agent session to root session", async () => {
     const rootSid = testSessionId("026-root")
     const childSid = testSessionId("026-child")
     sessionsToClean.push(rootSid)
@@ -165,7 +165,7 @@ describe("REQ-ARC-026: read_tool_output tool entry point", () => {
     expect(result.output).not.toContain("Output not found")
   })
 
-  test("REQ-ARC-026: executeReadToolOutput passes type filter to query", async () => {
+  test("executeReadToolOutput passes type filter to query", async () => {
     const sid = testSessionId("026-type")
     sessionsToClean.push(sid)
 
@@ -195,7 +195,7 @@ describe("REQ-ARC-026: read_tool_output tool entry point", () => {
     expect(result.output).toContain("**Results**: 1 of 1")
   })
 
-  test("REQ-ARC-026: executeReadToolOutput with no query returns all records", async () => {
+  test("executeReadToolOutput with no query returns all records", async () => {
     const sid = testSessionId("026-all")
     sessionsToClean.push(sid)
 
@@ -221,8 +221,8 @@ describe("REQ-ARC-026: read_tool_output tool entry point", () => {
 // REQ-ARC-028: Cross-session isolation
 // ===========================================================================
 
-describe("REQ-ARC-028: outputs scoped to sessions (isolation)", () => {
-  test("REQ-ARC-028: output stored in session A is NOT accessible from session B", async () => {
+describe("outputs scoped to sessions (isolation)", () => {
+  test("output stored in session A is NOT accessible from session B", async () => {
     const sidA = testSessionId("028-A")
     const sidB = testSessionId("028-B")
     sessionsToClean.push(sidA, sidB)
@@ -246,7 +246,7 @@ describe("REQ-ARC-028: outputs scoped to sessions (isolation)", () => {
     expect(resultB.error).toContain("not found")
   })
 
-  test("REQ-ARC-028: cleanupSession is a no-op (session dir cleanup handles removal)", async () => {
+  test("cleanupSession is a no-op (session dir cleanup handles removal)", async () => {
     const sidA = testSessionId("028-cleanup-A")
     const sidB = testSessionId("028-cleanup-B")
     sessionsToClean.push(sidA, sidB)
@@ -285,8 +285,8 @@ describe("REQ-ARC-028: outputs scoped to sessions (isolation)", () => {
 // REQ-ARC-025: Round-trip (summary reference ID -> query)
 // ===========================================================================
 
-describe("REQ-ARC-025: summary reference ID round-trip", () => {
-  test("REQ-ARC-025: outputId from store result can be used to query back records", async () => {
+describe("summary reference ID round-trip", () => {
+  test("outputId from store result can be used to query back records", async () => {
     const sid = testSessionId("025-roundtrip")
     sessionsToClean.push(sid)
 
@@ -313,7 +313,7 @@ describe("REQ-ARC-025: summary reference ID round-trip", () => {
     expect(queryResult.total).toBe(10)
   })
 
-  test("REQ-ARC-025: summary contains type breakdown and record count", async () => {
+  test("summary contains type breakdown and record count", async () => {
     const sid = testSessionId("025-summary")
     sessionsToClean.push(sid)
 
@@ -349,7 +349,7 @@ describe("REQ-ARC-025: summary reference ID round-trip", () => {
     expect(storeResult.output).toContain("closed")
   })
 
-  test("REQ-ARC-025: summary includes query hint examples", async () => {
+  test("summary includes query hint examples", async () => {
     const sid = testSessionId("025-hints")
     sessionsToClean.push(sid)
 

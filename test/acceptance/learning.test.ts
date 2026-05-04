@@ -200,11 +200,11 @@ function makeTrajectory(steps: Array<Record<string, unknown>> = []) {
 // FEATURE 13: Pattern Learning
 // ============================================================================
 
-describe("Feature 13: Pattern Learning", () => {
+describe("Pattern Learning", () => {
   // --------------------------------------------------------------------------
   // REQ-PAT-001: Store patterns with embeddings
   // --------------------------------------------------------------------------
-  describe("REQ-PAT-001: pattern schema supports embeddings", () => {
+  describe("pattern schema supports embeddings", () => {
     test("patternSchema has a 1024-dim FixedSizeList vector field", () => {
       const vectorField = patternSchema.fields.find((f) => f.name === "vector")
       expect(vectorField).toBeDefined()
@@ -242,7 +242,7 @@ describe("Feature 13: Pattern Learning", () => {
   // --------------------------------------------------------------------------
   // REQ-PAT-002: Similarity search — PatternSearchResult and formatting
   // --------------------------------------------------------------------------
-  describe("REQ-PAT-002: pattern search result format", () => {
+  describe("pattern search result format", () => {
     test("PatternSearchResult has all required fields", () => {
       const result: PatternSearchResult = {
         similarity: 0.85,
@@ -313,7 +313,7 @@ describe("Feature 13: Pattern Learning", () => {
   // --------------------------------------------------------------------------
   // REQ-PAT-003: Anonymize patterns before storage
   // --------------------------------------------------------------------------
-  describe("REQ-PAT-003: anonymization", () => {
+  describe("anonymization", () => {
     test("anonymizeText replaces real IP addresses with 10.10.10.X", () => {
       const text = "Found SSH on 192.168.1.100 and HTTP on 172.16.0.50"
       const result = anonymizeText(text)
@@ -457,7 +457,7 @@ describe("Feature 13: Pattern Learning", () => {
   // --------------------------------------------------------------------------
   // REQ-PAT-004: Target profile as query input
   // --------------------------------------------------------------------------
-  describe("REQ-PAT-004: query uses target profile", () => {
+  describe("query uses target profile", () => {
     test("formatQueryForEmbedding includes OS and services", () => {
       const query: PatternQuery = {
         target_profile: { os: "linux", services: ["http", "ssh"] },
@@ -500,7 +500,7 @@ describe("Feature 13: Pattern Learning", () => {
   // --------------------------------------------------------------------------
   // REQ-PAT-005: Methodology, not just tools
   // --------------------------------------------------------------------------
-  describe("REQ-PAT-005: patterns capture methodology", () => {
+  describe("patterns capture methodology", () => {
     test("AttackPattern schema has methodology with summary, phases, tools_sequence, key_insights", () => {
       const pat = createPattern({
         target_profile: { os: "linux", services: ["http"], ports: [80], technologies: ["wordpress"], characteristics: ["login_form"] },
@@ -554,7 +554,7 @@ describe("Feature 13: Pattern Learning", () => {
   // --------------------------------------------------------------------------
   // REQ-PAT-006: Cold start handling
   // --------------------------------------------------------------------------
-  describe("REQ-PAT-006: cold start", () => {
+  describe("cold start", () => {
     test.skip("formatPatternResults shows suggestions on cold start (pattern_id='')", () => {
       const query: PatternQuery = { target_profile: { services: ["http"] }, objective: "initial_access" }
       const coldResult: PatternSearchResult = {
@@ -578,7 +578,7 @@ describe("Feature 13: Pattern Learning", () => {
   // --------------------------------------------------------------------------
   // REQ-PAT-011: BGE-M3 1024 dimensions
   // --------------------------------------------------------------------------
-  describe("REQ-PAT-011: BGE-M3 1024 dimensions", () => {
+  describe("BGE-M3 1024 dimensions", () => {
     test("VECTOR_DIMENSIONS is 1024", () => {
       expect(VECTOR_DIMENSIONS).toBe(1024)
     })
@@ -587,7 +587,7 @@ describe("Feature 13: Pattern Learning", () => {
   // --------------------------------------------------------------------------
   // REQ-PAT-022: Deduplication threshold 0.92
   // --------------------------------------------------------------------------
-  describe("REQ-PAT-022: deduplication threshold", () => {
+  describe("deduplication threshold", () => {
     test("PATTERN_DEDUP_THRESHOLD is 0.92", () => {
       expect(PATTERN_DEDUP_THRESHOLD).toBe(0.92)
     })
@@ -738,7 +738,7 @@ describe("Feature 13: Pattern Learning", () => {
 // FEATURE 14: Training Pipeline
 // ============================================================================
 
-describe("Feature 14: Training Pipeline", () => {
+describe("Training Pipeline", () => {
   let testDir: string
 
   beforeEach(() => {
@@ -754,7 +754,7 @@ describe("Feature 14: Training Pipeline", () => {
   // --------------------------------------------------------------------------
   // REQ-TRN-001: trajectory.jsonl captures complete decision loop
   // --------------------------------------------------------------------------
-  describe("REQ-TRN-001: trajectory.jsonl format", () => {
+  describe("trajectory.jsonl format", () => {
     test("TrajectoryEntry has required identity fields", () => {
       const entry: TrajectoryEntry = {
         sessionID: "sess_001",
@@ -867,7 +867,7 @@ describe("Feature 14: Training Pipeline", () => {
   // --------------------------------------------------------------------------
   // REQ-TRN-008: Agent field distinguishes concurrent sub-agents
   // --------------------------------------------------------------------------
-  describe("REQ-TRN-008: agent field for sub-agent interleaving", () => {
+  describe("agent field for sub-agent interleaving", () => {
     test("entries from different agents can be interleaved chronologically", () => {
       const entries: TrajectoryEntry[] = [
         {
@@ -918,7 +918,7 @@ describe("Feature 14: Training Pipeline", () => {
   // --------------------------------------------------------------------------
   // REQ-TRN-005: System prompt captured with sessions (SessionMeta)
   // --------------------------------------------------------------------------
-  describe("REQ-TRN-005: SessionMeta format", () => {
+  describe("SessionMeta format", () => {
     test("SessionMeta has required fields", () => {
       const meta: SessionMeta = {
         sessionID: "sess_root_001",
@@ -956,7 +956,7 @@ describe("Feature 14: Training Pipeline", () => {
   // --------------------------------------------------------------------------
   // REQ-TRN-007: Self-contained session archive
   // --------------------------------------------------------------------------
-  describe("REQ-TRN-007: session archive structure", () => {
+  describe("session archive structure", () => {
     test("trajectory entry serializes to valid single-line JSON", () => {
       const entry: TrajectoryEntry = {
         sessionID: "sess_001",
@@ -1018,11 +1018,11 @@ describe("Feature 14: Training Pipeline", () => {
 // FEATURE 22: Tool Registry Enhancements
 // ============================================================================
 
-describe("Feature 22: Tool Registry Enhancements", () => {
+describe("Tool Registry Enhancements", () => {
   // --------------------------------------------------------------------------
   // REQ-REG-001: Trigger regex matching
   // --------------------------------------------------------------------------
-  describe("REQ-REG-001: trigger regex matching", () => {
+  describe("trigger regex matching", () => {
     test("calculateTriggerBonus matches regex patterns", () => {
       const tool = makeTool({
         routing: { triggers: ["CVE-\\d{4}-\\d+", "exploit\\s+db"] },
@@ -1036,7 +1036,7 @@ describe("Feature 22: Tool Registry Enhancements", () => {
   // --------------------------------------------------------------------------
   // REQ-REG-002: use_for phrase matching
   // --------------------------------------------------------------------------
-  describe("REQ-REG-002: use_for bonus scoring", () => {
+  describe("use_for bonus scoring", () => {
     test("calculateUseForBonus gives bonus for phrase match", () => {
       const tool = makeTool({
         routing: { use_for: ["SQL injection testing", "database enumeration"] },
@@ -1049,7 +1049,7 @@ describe("Feature 22: Tool Registry Enhancements", () => {
   // --------------------------------------------------------------------------
   // REQ-REG-003: never_use_for penalty
   // --------------------------------------------------------------------------
-  describe("REQ-REG-003: never_use_for penalty", () => {
+  describe("never_use_for penalty", () => {
     test("calculateNeverUseForPenalty penalizes matching queries", () => {
       const tool = makeTool({
         routing: {
@@ -1067,7 +1067,7 @@ describe("Feature 22: Tool Registry Enhancements", () => {
   // --------------------------------------------------------------------------
   // REQ-MEM-002: Experience schema with action, outcome, context, sparse_json
   // --------------------------------------------------------------------------
-  describe("REQ-MEM-002: experience schema", () => {
+  describe("experience schema", () => {
     test("createExperience produces all required fields", () => {
       const exp = createExperience({
         action: { query: "scan ports", tool_selected: "nmap", tool_input: '{"target":"10.10.10.1"}' },
@@ -1129,12 +1129,12 @@ describe("Feature 22: Tool Registry Enhancements", () => {
       expect(CONFIDENCE_MAX).toBe(1.0)
     })
 
-    test("REQ-MEM-007: DECAY_FACTOR is 0.98 (2% per day)", () => {
+    test("DECAY_FACTOR is 0.98 (2% per day)", () => {
       expect(DECAY_FACTOR).toBe(0.98)
       expect(DECAY_INTERVAL_MS).toBe(24 * 60 * 60 * 1000)
     })
 
-    test("REQ-MEM-008: deletion at confidence < 0.15 AND contradictions > 2", () => {
+    test("deletion at confidence < 0.15 AND contradictions > 2", () => {
       expect(CONFIDENCE_DELETE_THRESHOLD).toBe(0.15)
       expect(CONTRADICTIONS_DELETE_THRESHOLD).toBe(2)
     })
@@ -1169,7 +1169,7 @@ describe("Feature 22: Tool Registry Enhancements", () => {
   // --------------------------------------------------------------------------
   // REQ-MEM-013: Insights require 2+ occurrences
   // --------------------------------------------------------------------------
-  describe("REQ-MEM-013: minimum pattern occurrences", () => {
+  describe("minimum pattern occurrences", () => {
     test("MIN_PATTERN_OCCURRENCES is 2", () => {
       expect(MIN_PATTERN_OCCURRENCES).toBe(2)
     })
@@ -1178,7 +1178,7 @@ describe("Feature 22: Tool Registry Enhancements", () => {
   // --------------------------------------------------------------------------
   // REQ-STO-002: Single database with tools, experiences, insights, patterns
   // --------------------------------------------------------------------------
-  describe("REQ-STO-002: table schemas exist", () => {
+  describe("table schemas exist", () => {
     test("experienceSchema has vector field (1024-dim)", () => {
       const vec = experienceSchema.fields.find((f) => f.name === "vector")
       expect(vec).toBeDefined()
@@ -1206,7 +1206,7 @@ describe("Feature 22: Tool Registry Enhancements", () => {
   // --------------------------------------------------------------------------
   // REQ-STO-006: Method-level rows (MethodRow)
   // --------------------------------------------------------------------------
-  describe("REQ-STO-006: method-level rows", () => {
+  describe("method-level rows", () => {
     test("MethodRow interface has composite id (tool_id:method_name)", () => {
       const row: MethodRow = {
         id: "nmap:port_scan",
@@ -1262,7 +1262,7 @@ describe("Feature 22: Tool Registry Enhancements", () => {
   // --------------------------------------------------------------------------
   // REQ-EMB-011: Hybrid scoring dense * 0.6 + sparse * 0.4
   // --------------------------------------------------------------------------
-  describe("REQ-EMB-011: hybrid scoring weights", () => {
+  describe("hybrid scoring weights", () => {
     test("sparse dot product and cosine similarity are correct", () => {
       const a: SparseVector = { "1": 3.0, "2": 4.0 }
       const b: SparseVector = { "1": 4.0, "2": 3.0 }
@@ -1299,7 +1299,7 @@ describe("Feature 22: Tool Registry Enhancements", () => {
   // --------------------------------------------------------------------------
   // REQ-SRC-010: Routing bonuses normalized to [0,1], capped at 0.5
   // --------------------------------------------------------------------------
-  describe("REQ-SRC-010: normalized routing bonuses", () => {
+  describe("normalized routing bonuses", () => {
     test("trigger bonus is positive for regex matches", () => {
       const tool = makeTool({ routing: { triggers: ["nmap", "port\\s+scan"] } })
       const bonus = calculateTriggerBonus("nmap port scan", tool)
@@ -1330,7 +1330,7 @@ describe("Feature 22: Tool Registry Enhancements", () => {
       stopCleanupInterval()
     })
 
-    test("REQ-CTX-001: ToolContext created with defaults", () => {
+    test("ToolContext created with defaults", () => {
       const ctx = createToolContext()
       expect(ctx.lastSearchQuery).toBeNull()
       expect(ctx.lastSearchResults).toEqual([])
@@ -1340,13 +1340,13 @@ describe("Feature 22: Tool Registry Enhancements", () => {
       expect(ctx.previousFailure).toBeNull()
     })
 
-    test("REQ-CTX-002: tracks lastSearchQuery", () => {
+    test("tracks lastSearchQuery", () => {
       updateSearchContext(sid, "scan ports", [{ tool: "nmap", score: 0.95 }])
       const ctx = getToolContext(sid)
       expect(ctx.lastSearchQuery).toBe("scan ports")
     })
 
-    test("REQ-CTX-003: tracks previousFailure", () => {
+    test("tracks previousFailure", () => {
       recordToolFailure(sid, "exp_abc", "nmap", "timeout")
       const failure = getPreviousFailure(sid)
       expect(failure).not.toBeNull()
@@ -1354,7 +1354,7 @@ describe("Feature 22: Tool Registry Enhancements", () => {
       expect(failure!.reason).toBe("timeout")
     })
 
-    test("REQ-CTX-004: tracks toolsTried without duplicates", () => {
+    test("tracks toolsTried without duplicates", () => {
       recordToolTried(sid, "nmap")
       recordToolTried(sid, "nmap") // duplicate
       recordToolTried(sid, "ffuf")
@@ -1362,7 +1362,7 @@ describe("Feature 22: Tool Registry Enhancements", () => {
       expect(ctx.toolsTried).toEqual(["nmap", "ffuf"])
     })
 
-    test("REQ-CTX-005: search context updates lastSearchQuery", () => {
+    test("search context updates lastSearchQuery", () => {
       updateSearchContext(sid, "sql injection", [
         { tool: "sqlmap", score: 0.9 },
         { tool: "curl", score: 0.3 },
@@ -1372,7 +1372,7 @@ describe("Feature 22: Tool Registry Enhancements", () => {
       expect(ctx.lastSearchResults).toHaveLength(2)
     })
 
-    test("REQ-CTX-006: recordToolTried updates after invocation", () => {
+    test("recordToolTried updates after invocation", () => {
       recordToolTried(sid, "nmap")
       recordToolTried(sid, "sqlmap")
       const ctx = getToolContext(sid)
@@ -1380,7 +1380,7 @@ describe("Feature 22: Tool Registry Enhancements", () => {
       expect(ctx.toolsTried).toContain("sqlmap")
     })
 
-    test("REQ-CTX-007: recordToolSuccess tracks recent successes", () => {
+    test("recordToolSuccess tracks recent successes", () => {
       recordToolSuccess(sid, "nmap")
       recordToolSuccess(sid, "ffuf")
       const ctx = getToolContext(sid)
@@ -1535,7 +1535,7 @@ describe("Feature 22: Tool Registry Enhancements", () => {
   // --------------------------------------------------------------------------
   // REQ-SRC-004: Deprioritize already-tried tools
   // --------------------------------------------------------------------------
-  describe("REQ-SRC-004: deprioritize already-tried tools", () => {
+  describe("deprioritize already-tried tools", () => {
     // Note: toolsTried deprioritization happens in the LanceDB search path
     // (scoreAndGroupMethods), not in the in-memory fallback. The ToolContext
     // tracks tried tools and the LanceDB path applies a -0.15 penalty.
@@ -1714,19 +1714,19 @@ describe("Feature 22: Tool Registry Enhancements", () => {
 // ============================================================================
 //
 // Requirements COVERED in this file:
-//   Feature 13: REQ-PAT-001,002,003,004,005,006,011,022,024,025,026
-//   Feature 14: REQ-TRN-001,005,007,008
-//   Feature 22: REQ-REG-001,002,003; REQ-MEM-002,004,006,007,008,010,011,013;
+//   REQ-PAT-001,002,003,004,005,006,011,022,024,025,026
+//   REQ-TRN-001,005,007,008
+//   REQ-REG-001,002,003; REQ-MEM-002,004,006,007,008,010,011,013;
 //               REQ-STO-002,006; REQ-SRC-002,004,008,009,010; REQ-EMB-011;
 //               REQ-CTX-001-007
 //
 // Requirements SKIPPED (need LanceDB/Docker/embedding):
-//   Feature 13: REQ-PAT-010,013 (LanceDB init), REQ-PAT-012 (separate tools—tested at integration level)
-//   Feature 14: REQ-TRN-002 (opt-in—config), REQ-TRN-003 (anonymization in exports—pending),
+//   REQ-PAT-010,013 (LanceDB init), REQ-PAT-012 (separate tools—tested at integration level)
+//   REQ-TRN-002 (opt-in—config), REQ-TRN-003 (anonymization in exports—pending),
 //               REQ-TRN-004 (engagement state tracking—integration), REQ-TRN-006 (working dir persist—integration),
 //               REQ-VAL-* (validation pipeline—pending implementation),
 //               REQ-OBS-* (observer—pending implementation)
-//   Feature 22: REQ-MEM-001 (recording integration), REQ-MEM-003,005 (import/export—LanceDB),
+//   REQ-MEM-001 (recording integration), REQ-MEM-003,005 (import/export—LanceDB),
 //               REQ-MEM-009 (archival—cron), REQ-MEM-012 (pre-seeding—LanceDB),
 //               REQ-MEM-014,015 (canonical exempt/auto-convert—LanceDB),
 //               REQ-EMB-001-010 (embedding server—Docker),

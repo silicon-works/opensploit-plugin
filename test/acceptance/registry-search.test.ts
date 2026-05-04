@@ -1,5 +1,5 @@
 /**
- * Feature 01: Tool Registry Search — Acceptance Tests
+ * Tool Registry Search — Acceptance Tests
  *
  * Each test maps to a specific REQ-* from:
  *   opensploit-vault/requirements/01-tool-registry-search.md
@@ -189,7 +189,7 @@ function makeRealisticRegistry(): Registry {
 // REQ-FUN-030: System SHALL maintain registry of available tools with metadata
 // =============================================================================
 
-describe("REQ-FUN-030: registry maintains tools with metadata", () => {
+describe("registry maintains tools with metadata", () => {
   test("registry schema validates tools with name, description, image metadata", () => {
     const registry = makeRealisticRegistry()
     expect(Object.keys(registry.tools).length).toBeGreaterThanOrEqual(5)
@@ -216,7 +216,7 @@ describe("REQ-FUN-030: registry maintains tools with metadata", () => {
 // REQ-FUN-031: Registry includes tool capabilities, phases, and requirements
 // =============================================================================
 
-describe("REQ-FUN-031: registry includes capabilities, phases, requirements", () => {
+describe("registry includes capabilities, phases, requirements", () => {
   test("tools have capabilities arrays", () => {
     const registry = makeRealisticRegistry()
     expect(registry.tools.nmap.capabilities).toContain("port_scanning")
@@ -243,7 +243,7 @@ describe("REQ-FUN-031: registry includes capabilities, phases, requirements", ()
 // REQ-FUN-032: Registry includes method signatures with parameters and returns
 // =============================================================================
 
-describe("REQ-FUN-032: method signatures with params and returns", () => {
+describe("method signatures with params and returns", () => {
   test("methods include parameter definitions with type, required, description", () => {
     const registry = makeRealisticRegistry()
     const portScan = registry.tools.nmap.methods?.port_scan
@@ -299,7 +299,7 @@ describe("REQ-FUN-033/034/039: registry fetching and caching configuration", () 
 // REQ-FUN-035: Version constraints for tool compatibility (P1)
 // =============================================================================
 
-describe("REQ-FUN-035: version constraints (P1 — deferred)", () => {
+describe("version constraints (P1 — deferred)", () => {
   test("registry schema accepts version field on tools", () => {
     const tool = RegistryToolSchema.parse({
       name: "nmap",
@@ -316,7 +316,7 @@ describe("REQ-FUN-035: version constraints (P1 — deferred)", () => {
 // REQ-FUN-036: Tool Registry Search as a tool callable by any agent
 // =============================================================================
 
-describe("REQ-FUN-036: tool is callable by any agent", () => {
+describe("tool is callable by any agent", () => {
   test("createToolRegistrySearchTool returns a valid tool with execute function", () => {
     const tool = createToolRegistrySearchTool()
     expect(tool).toBeDefined()
@@ -340,7 +340,7 @@ describe("REQ-FUN-036: tool is callable by any agent", () => {
 // REQ-FUN-037: Queries by natural language, phase, and capability
 // =============================================================================
 
-describe("REQ-FUN-037: search supports natural language, phase, capability queries", () => {
+describe("search supports natural language, phase, capability queries", () => {
   const registry = makeRealisticRegistry()
 
   test("natural language query 'SQL injection' returns sqlmap as top result", () => {
@@ -402,7 +402,7 @@ describe("REQ-FUN-037: search supports natural language, phase, capability queri
 // REQ-FUN-038: Tool Registry Search is ONLY mechanism for tool discovery
 // =============================================================================
 
-describe("REQ-FUN-038: ONLY mechanism for tool discovery", () => {
+describe("ONLY mechanism for tool discovery", () => {
   test("tool description explicitly states ONLY mechanism", () => {
     const tool = createToolRegistrySearchTool()
     expect(tool.description).toContain("ONLY mechanism")
@@ -418,7 +418,7 @@ describe("REQ-FUN-038: ONLY mechanism for tool discovery", () => {
 // REQ-FUN-080: Registry defines use_for conditions
 // =============================================================================
 
-describe("REQ-FUN-080: use_for conditions in registry", () => {
+describe("use_for conditions in registry", () => {
   test("tools have use_for arrays describing when they are appropriate", () => {
     const registry = makeRealisticRegistry()
     expect(registry.tools.nmap.routing?.use_for).toContain("port scanning")
@@ -440,7 +440,7 @@ describe("REQ-FUN-080: use_for conditions in registry", () => {
 // REQ-FUN-081: Registry defines never_use_for conditions
 // =============================================================================
 
-describe("REQ-FUN-081: never_use_for anti-pattern conditions", () => {
+describe("never_use_for anti-pattern conditions", () => {
   test("never_use_for string patterns generate warnings", () => {
     const tool = makeTool({
       name: "nmap",
@@ -482,7 +482,7 @@ describe("REQ-FUN-081: never_use_for anti-pattern conditions", () => {
 // REQ-FUN-082: Registry defines prefer_over relationships
 // =============================================================================
 
-describe("REQ-FUN-082: prefer_over relationships", () => {
+describe("prefer_over relationships", () => {
   test("prefer_over is included in suggested_alternatives on the preferred tool", () => {
     const registry = makeRealisticRegistry()
     // nmap has prefer_over: ["masscan"]
@@ -504,7 +504,7 @@ describe("REQ-FUN-082: prefer_over relationships", () => {
 // REQ-FUN-083: Search returns routing guidance alongside tool metadata
 // =============================================================================
 
-describe("REQ-FUN-083: routing guidance in search results", () => {
+describe("routing guidance in search results", () => {
   test("search results include use_for in routing", () => {
     const registry = makeRealisticRegistry()
     const result = searchToolsInMemory(registry, "port scanning")
@@ -549,7 +549,7 @@ describe("REQ-FUN-083: routing guidance in search results", () => {
 // REQ-FUN-084: Agent considers routing guidance (architectural)
 // =============================================================================
 
-describe("REQ-FUN-084: agent considers routing guidance", () => {
+describe("agent considers routing guidance", () => {
   test.skip("REQ-FUN-084: architectural — agent behavior, not testable in unit tests", () => {
     // This requirement is about agent behavior: the LLM should consider routing
     // guidance when selecting tools. This is enforced by including routing info
@@ -561,7 +561,7 @@ describe("REQ-FUN-084: agent considers routing guidance", () => {
 // REQ-FUN-090: Search supports filtering results by current phase
 // =============================================================================
 
-describe("REQ-FUN-090: phase filtering in search", () => {
+describe("phase filtering in search", () => {
   const registry = makeRealisticRegistry()
 
   test("phase filter excludes tools that do not match the phase", () => {
@@ -610,7 +610,7 @@ describe("REQ-FUN-090: phase filtering in search", () => {
 // REQ-DEP-013: Registry auto-updates if cache stale (>24 hours)
 // =============================================================================
 
-describe("REQ-DEP-013: registry auto-updates when stale", () => {
+describe("registry auto-updates when stale", () => {
   test("cache TTL is exactly 24 hours", () => {
     expect(REGISTRY_CONFIG.CACHE_TTL_MS).toBe(24 * 60 * 60 * 1000)
   })

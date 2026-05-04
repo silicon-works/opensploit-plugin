@@ -1,5 +1,5 @@
 /**
- * Feature 04: Sub-Agent System -- Acceptance Tests
+ * Sub-Agent System -- Acceptance Tests
  *
  * Each test maps to a specific REQ-* from:
  *   opensploit-vault/requirements/04-sub-agent-system.md
@@ -86,12 +86,12 @@ afterEach(() => {
 // =========================================================================
 
 describe("Session Hierarchy (REQ-AGT-004: permission bubbling prerequisite)", () => {
-  test("REQ-AGT-004: getRootSession resolves child -> root in O(1)", () => {
+  test("getRootSession resolves child -> root in O(1)", () => {
     registerRootSession(CHILD_A, ROOT)
     expect(getRootSession(CHILD_A)).toBe(ROOT)
   })
 
-  test("REQ-AGT-004: getRootSession resolves grandchild -> root (not parent)", () => {
+  test("getRootSession resolves grandchild -> root (not parent)", () => {
     // root -> child-a -> grandchild: all map to ROOT
     registerRootSession(CHILD_A, ROOT)
     registerRootSession(GRANDCHILD, ROOT)
@@ -100,17 +100,17 @@ describe("Session Hierarchy (REQ-AGT-004: permission bubbling prerequisite)", ()
     expect(getRootSession(CHILD_A)).toBe(ROOT)
   })
 
-  test("REQ-AGT-004: unregistered session returns itself (root identity)", () => {
+  test("unregistered session returns itself (root identity)", () => {
     expect(getRootSession(ROOT)).toBe(ROOT)
   })
 
-  test("REQ-AGT-004: hasParent distinguishes root from children", () => {
+  test("hasParent distinguishes root from children", () => {
     registerRootSession(CHILD_A, ROOT)
     expect(hasParent(ROOT)).toBe(false)
     expect(hasParent(CHILD_A)).toBe(true)
   })
 
-  test("REQ-AGT-004: getChildren returns all descendants under root", () => {
+  test("getChildren returns all descendants under root", () => {
     registerRootSession(CHILD_A, ROOT)
     registerRootSession(CHILD_B, ROOT)
     registerRootSession(GRANDCHILD, ROOT)
@@ -122,7 +122,7 @@ describe("Session Hierarchy (REQ-AGT-004: permission bubbling prerequisite)", ()
     expect(children.length).toBe(3)
   })
 
-  test("REQ-AGT-004: unregisterTree cleans up entire hierarchy", () => {
+  test("unregisterTree cleans up entire hierarchy", () => {
     registerRootSession(CHILD_A, ROOT)
     registerRootSession(CHILD_B, ROOT)
     registerRootSession(GRANDCHILD, ROOT)
@@ -140,13 +140,13 @@ describe("Session Hierarchy (REQ-AGT-004: permission bubbling prerequisite)", ()
 // =========================================================================
 
 describe("Session Working Directory (REQ-AGT-016, REQ-AGT-017)", () => {
-  test("REQ-AGT-016: temp directory path is /tmp/opensploit-session-{rootSessionID}/", () => {
+  test("temp directory path is /tmp/opensploit-session-{rootSessionID}/", () => {
     const dir = SessionDirectory.get(ROOT)
     const expected = join(tmpdir(), `opensploit-session-${ROOT}`)
     expect(dir).toBe(expected)
   })
 
-  test("REQ-AGT-016: create builds standard directory structure", () => {
+  test("create builds standard directory structure", () => {
     const dir = SessionDirectory.create(ROOT)
 
     expect(existsSync(dir)).toBe(true)
@@ -155,12 +155,12 @@ describe("Session Working Directory (REQ-AGT-016, REQ-AGT-017)", () => {
     expect(existsSync(join(dir, "wordlists"))).toBe(true)
   })
 
-  test("REQ-AGT-016: statePath points to state.yaml inside session dir", () => {
+  test("statePath points to state.yaml inside session dir", () => {
     const statePath = SessionDirectory.statePath(ROOT)
     expect(statePath).toBe(join(SessionDirectory.get(ROOT), "state.yaml"))
   })
 
-  test("REQ-AGT-017: cleanup removes directory and all contents", () => {
+  test("cleanup removes directory and all contents", () => {
     SessionDirectory.create(ROOT)
     // Write a file to verify recursive deletion
     SessionDirectory.writeFinding(ROOT, "recon", "test findings content")
@@ -170,12 +170,12 @@ describe("Session Working Directory (REQ-AGT-016, REQ-AGT-017)", () => {
     expect(existsSync(SessionDirectory.get(ROOT))).toBe(false)
   })
 
-  test("REQ-AGT-017: cleanup is safe on already-deleted directory", () => {
+  test("cleanup is safe on already-deleted directory", () => {
     // Should not throw
     SessionDirectory.cleanup("nonexistent-session-" + TS)
   })
 
-  test("REQ-AGT-016: create is idempotent (calling twice returns same path)", () => {
+  test("create is idempotent (calling twice returns same path)", () => {
     const dir1 = SessionDirectory.create(ROOT)
     // Write a file, then create again -- file should still exist
     SessionDirectory.writeFinding(ROOT, "test", "preserved content")
@@ -234,7 +234,7 @@ describe("Sub-agents share root session directory (REQ-SES-001, REQ-SES-003 equi
 // =========================================================================
 
 describe("Context Injection: Engagement State (REQ-AGT-010, REQ-AGT-011)", () => {
-  test("REQ-AGT-010: system-transform injects engagement state into system prompt", async () => {
+  test("system-transform injects engagement state into system prompt", async () => {
     SessionDirectory.create(ROOT)
     await saveEngagementState(ROOT, {
       target: { ip: "10.10.10.50", hostname: "testbox.htb" },
@@ -254,7 +254,7 @@ describe("Context Injection: Engagement State (REQ-AGT-010, REQ-AGT-011)", () =>
     expect(injected).toContain("testbox.htb")
   })
 
-  test("REQ-AGT-011: injected state includes target info", async () => {
+  test("injected state includes target info", async () => {
     SessionDirectory.create(ROOT)
     await saveEngagementState(ROOT, {
       target: { ip: "10.10.10.50", hostname: "testbox.htb" },
@@ -268,7 +268,7 @@ describe("Context Injection: Engagement State (REQ-AGT-010, REQ-AGT-011)", () =>
     expect(injected).toContain("testbox.htb")
   })
 
-  test("REQ-AGT-011: injected state includes discovered ports", async () => {
+  test("injected state includes discovered ports", async () => {
     SessionDirectory.create(ROOT)
     await saveEngagementState(ROOT, {
       target: { ip: "10.10.10.50" },
@@ -288,7 +288,7 @@ describe("Context Injection: Engagement State (REQ-AGT-010, REQ-AGT-011)", () =>
     expect(injected).toContain("445/tcp")
   })
 
-  test("REQ-AGT-011: injected state includes credentials", async () => {
+  test("injected state includes credentials", async () => {
     SessionDirectory.create(ROOT)
     await saveEngagementState(ROOT, {
       target: { ip: "10.10.10.50" },
@@ -305,7 +305,7 @@ describe("Context Injection: Engagement State (REQ-AGT-010, REQ-AGT-011)", () =>
     expect(injected).toContain("Welcome1!")
   })
 
-  test("REQ-AGT-011: injected state includes vulnerabilities", async () => {
+  test("injected state includes vulnerabilities", async () => {
     SessionDirectory.create(ROOT)
     await saveEngagementState(ROOT, {
       target: { ip: "10.10.10.50" },
@@ -322,7 +322,7 @@ describe("Context Injection: Engagement State (REQ-AGT-010, REQ-AGT-011)", () =>
     expect(injected).toContain("critical")
   })
 
-  test("REQ-AGT-011: injected state includes failed attempts", async () => {
+  test("injected state includes failed attempts", async () => {
     SessionDirectory.create(ROOT)
     await saveEngagementState(ROOT, {
       target: { ip: "10.10.10.50" },
@@ -345,7 +345,7 @@ describe("Context Injection: Engagement State (REQ-AGT-010, REQ-AGT-011)", () =>
 // =========================================================================
 
 describe("Context Injection: Session Directory (REQ-AGT-013)", () => {
-  test("REQ-AGT-013: injected context includes session working directory path", async () => {
+  test("injected context includes session working directory path", async () => {
     SessionDirectory.create(ROOT)
     await saveEngagementState(ROOT, {
       target: { ip: "10.10.10.50" },
@@ -360,7 +360,7 @@ describe("Context Injection: Session Directory (REQ-AGT-013)", () => {
     expect(injected).toContain("/tmp/opensploit-session-")
   })
 
-  test("REQ-AGT-013: child session receives root session directory (not its own)", async () => {
+  test("child session receives root session directory (not its own)", async () => {
     registerRootSession(CHILD_A, ROOT)
     SessionDirectory.create(ROOT)
     await saveEngagementState(ROOT, {
@@ -382,7 +382,7 @@ describe("Context Injection: Session Directory (REQ-AGT-013)", () => {
 // =========================================================================
 
 describe("Context Injection applies to ALL subagents (REQ-AGT-015)", () => {
-  test("REQ-AGT-015: system-transform injects state for root session (any agent name)", async () => {
+  test("system-transform injects state for root session (any agent name)", async () => {
     // The system-transform hook does NOT check agent name -- it injects
     // whenever engagement state exists for the session. This satisfies
     // REQ-AGT-015: "applies to ALL subagents in pentest session tree".
@@ -401,7 +401,7 @@ describe("Context Injection applies to ALL subagents (REQ-AGT-015)", () => {
     expect(injected).toContain("8080")
   })
 
-  test("REQ-AGT-015: child of pentest tree gets state even with non-pentest session ID", async () => {
+  test("child of pentest tree gets state even with non-pentest session ID", async () => {
     registerRootSession(CHILD_A, ROOT)
     SessionDirectory.create(ROOT)
     await saveEngagementState(ROOT, {
@@ -423,7 +423,7 @@ describe("Context Injection applies to ALL subagents (REQ-AGT-015)", () => {
 // =========================================================================
 
 describe("Shared state updates across hierarchy (REQ-AGT-012)", () => {
-  test("REQ-AGT-012: child writes state via root session ID, parent sees updates", async () => {
+  test("child writes state via root session ID, parent sees updates", async () => {
     registerRootSession(CHILD_A, ROOT)
     SessionDirectory.create(ROOT)
 
@@ -443,7 +443,7 @@ describe("Shared state updates across hierarchy (REQ-AGT-012)", () => {
     expect(state.ports![0].port).toBe(22)
   })
 
-  test("REQ-AGT-012: mergeState appends ports and deduplicates", async () => {
+  test("mergeState appends ports and deduplicates", async () => {
     const existing = {
       target: { ip: "10.10.10.50" },
       ports: [{ port: 22, protocol: "tcp" as const, service: "ssh", state: "open" as const }],
@@ -461,7 +461,7 @@ describe("Shared state updates across hierarchy (REQ-AGT-012)", () => {
     expect(merged.ports!.find((p: any) => p.port === 80)?.service).toBe("http")
   })
 
-  test("REQ-AGT-012: sibling agents see each other's state updates", async () => {
+  test("sibling agents see each other's state updates", async () => {
     registerRootSession(CHILD_A, ROOT)
     registerRootSession(CHILD_B, ROOT)
     SessionDirectory.create(ROOT)
@@ -493,7 +493,7 @@ describe("Shared state updates across hierarchy (REQ-AGT-012)", () => {
 // =========================================================================
 
 describe("Path rewriting for sub-agents (REQ-AGT-013 runtime)", () => {
-  test("REQ-AGT-013: /session/ in read tool resolves to root dir for child", async () => {
+  test("/session/ in read tool resolves to root dir for child", async () => {
     registerRootSession(CHILD_A, ROOT)
     SessionDirectory.create(ROOT)
     const rootDir = SessionDirectory.get(ROOT)
@@ -506,7 +506,7 @@ describe("Path rewriting for sub-agents (REQ-AGT-013 runtime)", () => {
     expect(output.args.filePath).not.toContain("/session/")
   })
 
-  test("REQ-AGT-013: /session/ in bash resolves to root dir for grandchild", async () => {
+  test("/session/ in bash resolves to root dir for grandchild", async () => {
     registerRootSession(CHILD_A, ROOT)
     registerRootSession(GRANDCHILD, ROOT)
     SessionDirectory.create(ROOT)
@@ -525,7 +525,7 @@ describe("Path rewriting for sub-agents (REQ-AGT-013 runtime)", () => {
 // =========================================================================
 
 describe("Ultrasploit Mode (REQ-AGT-020, REQ-AGT-021, REQ-AGT-022)", () => {
-  test("REQ-AGT-020: ultrasploit auto-approves all permission requests", async () => {
+  test("ultrasploit auto-approves all permission requests", async () => {
     setUltrasploit(true)
 
     const bashPerm = { status: "ask" as "ask" | "deny" | "allow" }
@@ -541,7 +541,7 @@ describe("Ultrasploit Mode (REQ-AGT-020, REQ-AGT-021, REQ-AGT-022)", () => {
     expect(readPerm.status).toBe("allow")
   })
 
-  test("REQ-AGT-020: without ultrasploit, permissions pass through unchanged", async () => {
+  test("without ultrasploit, permissions pass through unchanged", async () => {
     setUltrasploit(false)
 
     const askPerm = { status: "ask" as "ask" | "deny" | "allow" }
@@ -553,7 +553,7 @@ describe("Ultrasploit Mode (REQ-AGT-020, REQ-AGT-021, REQ-AGT-022)", () => {
     expect(denyPerm.status).toBe("deny")
   })
 
-  test("REQ-AGT-021: ultrasploit is global state (applies to entire session tree)", () => {
+  test("ultrasploit is global state (applies to entire session tree)", () => {
     // Ultrasploit is a global boolean, not per-session.
     // This means it applies to root + all children automatically.
     setUltrasploit(true)
@@ -563,7 +563,7 @@ describe("Ultrasploit Mode (REQ-AGT-020, REQ-AGT-021, REQ-AGT-022)", () => {
     // (the hook doesn't check sessionID, just the global flag)
   })
 
-  test("REQ-AGT-022: ultrasploit toggleable via setUltrasploit", () => {
+  test("ultrasploit toggleable via setUltrasploit", () => {
     expect(isUltrasploitEnabled()).toBe(false)
     setUltrasploit(true)
     expect(isUltrasploitEnabled()).toBe(true)
@@ -571,7 +571,7 @@ describe("Ultrasploit Mode (REQ-AGT-020, REQ-AGT-021, REQ-AGT-022)", () => {
     expect(isUltrasploitEnabled()).toBe(false)
   })
 
-  test("REQ-AGT-022: ultrasploit toggleable via toggleUltrasploit", () => {
+  test("ultrasploit toggleable via toggleUltrasploit", () => {
     expect(isUltrasploitEnabled()).toBe(false)
     const result1 = toggleUltrasploit()
     expect(result1).toBe(true)
@@ -581,7 +581,7 @@ describe("Ultrasploit Mode (REQ-AGT-020, REQ-AGT-021, REQ-AGT-022)", () => {
     expect(isUltrasploitEnabled()).toBe(false)
   })
 
-  test("REQ-AGT-022: keyword 'ultrasploit' in chat message activates mode", async () => {
+  test("keyword 'ultrasploit' in chat message activates mode", async () => {
     expect(isUltrasploitEnabled()).toBe(false)
 
     const output = {
@@ -594,12 +594,12 @@ describe("Ultrasploit Mode (REQ-AGT-020, REQ-AGT-021, REQ-AGT-022)", () => {
     )
 
     expect(isUltrasploitEnabled()).toBe(true)
-    // Keyword stripped from message
-    expect(output.parts[0].text).toBe("enumerate ports on target")
-    expect(output.parts[0].text).not.toContain("ultrasploit")
+    // Apr 2026: chat.message no longer mutates parts — strip moved to
+    // chat-messages-transform (LLM-side only). UI keeps original text.
+    expect(output.parts[0].text).toBe("ultrasploit enumerate ports on target")
   })
 
-  test("REQ-AGT-022: keyword stripping is case-insensitive", async () => {
+  test("keyword detection is case-insensitive (UI text preserved)", async () => {
     const output = {
       message: {},
       parts: [{ type: "text", text: "ULTRASPLOIT run nmap scan" }],
@@ -610,7 +610,7 @@ describe("Ultrasploit Mode (REQ-AGT-020, REQ-AGT-021, REQ-AGT-022)", () => {
     )
 
     expect(isUltrasploitEnabled()).toBe(true)
-    expect(output.parts[0].text).toBe("run nmap scan")
+    expect(output.parts[0].text).toBe("ULTRASPLOIT run nmap scan")
   })
 })
 
@@ -786,12 +786,15 @@ describe("Broken tools warning in injection (REQ-AGT-010 extension)", () => {
 // =========================================================================
 
 describe("Graceful degradation", () => {
-  test("system-transform does nothing when no engagement state exists", async () => {
+  test("system-transform injects only session-dir when no engagement state exists", async () => {
+    // Apr 2026: session-dir is always injected so the agent has its
+    // workspace from message one. Engagement state still gated on existence.
     const output = { system: ["base prompt only"] }
     await systemTransformHook({ sessionID: ROOT, model: {} }, output)
 
-    expect(output.system).toHaveLength(1)
+    expect(output.system).toHaveLength(2)
     expect(output.system[0]).toBe("base prompt only")
+    expect(output.system[1]).toContain("Session Working Directory")
   })
 
   test("system-transform does nothing when no sessionID provided", async () => {

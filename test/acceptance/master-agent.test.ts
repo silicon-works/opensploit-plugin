@@ -1,5 +1,5 @@
 /**
- * Feature 02: Master Pentest Agent — Acceptance Tests
+ * Master Pentest Agent — Acceptance Tests
  *
  * Each test maps to a specific REQ-* from:
  *   opensploit-vault/requirements/02-master-pentest-agent.md
@@ -107,7 +107,7 @@ describe("Core Agent Requirements (Section 3.2)", () => {
   // SKIP: Runtime/architectural concern; verified by the agent system existing
   // and loadAgents() succeeding.
 
-  test("REQ-ARC-002: agent supports phase-based pentesting methodology (master prompt has all 5 phases)", () => {
+  test("agent supports phase-based pentesting methodology (master prompt has all 5 phases)", () => {
     // The master prompt must reference all 5 methodology phases
     const combined = agents["pentest"].prompt
     expect(combined).toContain("Reconnaissance")
@@ -117,27 +117,27 @@ describe("Core Agent Requirements (Section 3.2)", () => {
     expect(combined).toContain("Reporting")
   })
 
-  test("REQ-ARC-004: agent supports sub-agent spawning via Task tool reference in prompt", () => {
+  test("agent supports sub-agent spawning via Task tool reference in prompt", () => {
     const combined = agents["pentest"].prompt
     // Master prompt must reference the Task tool for spawning sub-agents
     expect(combined).toContain("Task")
     expect(combined).toContain("subagent_type")
   })
 
-  test("REQ-ARC-006: master pentest agent exists as primary orchestrator", () => {
+  test("master pentest agent exists as primary orchestrator", () => {
     expect(agents["pentest"]).toBeDefined()
     expect(agents["pentest"].mode).toBe("primary")
     expect(agents["pentest"].description).toContain("orchestrat")
   })
 
-  test("REQ-ARC-007: all 5 phase subagents exist (recon, enum, exploit, post, report)", () => {
+  test("all 5 phase subagents exist (recon, enum, exploit, post, report)", () => {
     for (const name of PHASE_SUBAGENTS) {
       expect(agents[name]).toBeDefined()
       expect(agents[name].mode).toBe("subagent")
     }
   })
 
-  test("REQ-ARC-008: all agents access tool_registry_search (in prompt)", () => {
+  test("all agents access tool_registry_search (in prompt)", () => {
     // Every agent's combined prompt (base + specific) must mention tool_registry_search
     for (const name of ALL_PENTEST_AGENTS) {
       const prompt = agents[name].prompt
@@ -145,7 +145,7 @@ describe("Core Agent Requirements (Section 3.2)", () => {
     }
   })
 
-  test("REQ-ARC-009: agents instructed to query Tool Registry before MCP tools (base prompt)", () => {
+  test("agents instructed to query Tool Registry before MCP tools (base prompt)", () => {
     // The base prompt scaffold that all agents inherit must enforce registry-first.
     // Both invocation kinds (kind:cli → cli_in_container, kind:mcp → mcp_tool)
     // are MCP-mediated; either way the registry search is mandatory first.
@@ -153,7 +153,7 @@ describe("Core Agent Requirements (Section 3.2)", () => {
     expect(basePrompt).toContain("Every tool invocation requires a preceding `tool_registry_search`")
   })
 
-  test("REQ-ARC-010-A: master agent clarifies target/scope before starting (prompt content)", () => {
+  test("A: master agent clarifies target/scope before starting (prompt content)", () => {
     expect(masterPrompt).toContain("target IP")
     // Should ask only for missing info, not over-ask
     expect(masterPrompt).toContain("If target is provided")
@@ -162,7 +162,7 @@ describe("Core Agent Requirements (Section 3.2)", () => {
     expect(masterPrompt).toContain("Do NOT ask for")
   })
 
-  test("REQ-ARC-011-A: bash security denials force MCP usage — exact deny list matches spec", () => {
+  test("A: bash security denials force MCP usage — exact deny list matches spec", () => {
     for (const name of AGENTS_WITH_BASH_DENIALS) {
       const bash = agents[name].permission?.bash
       expect(bash).toBeDefined()
@@ -178,7 +178,7 @@ describe("Core Agent Requirements (Section 3.2)", () => {
     }
   })
 
-  test("REQ-ARC-011-A: master prompt instructs registry-first with custom code fallback", () => {
+  test("A: master prompt instructs registry-first with custom code fallback", () => {
     // After Tier A (Apr 2026) the policy is registry-first rather than
     // "MCP-first" — kind:cli tools are also MCP-mediated, so the relevant
     // distinction is whether the agent searched the registry, not which
@@ -189,7 +189,7 @@ describe("Core Agent Requirements (Section 3.2)", () => {
     expect(masterPrompt).toContain("No registry tool exists")
   })
 
-  test("REQ-ARC-012-A: phase subagents are accessible for direct invocation", () => {
+  test("A: phase subagents are accessible for direct invocation", () => {
     // All phase subagents must exist as loadable agents
     // (direct invocation = user can select them in the agent picker)
     for (const name of PHASE_SUBAGENTS) {
@@ -203,7 +203,7 @@ describe("Core Agent Requirements (Section 3.2)", () => {
 // =========================================================================
 
 describe("Recursive Delegation Model (Section 3.2.1)", () => {
-  test("REQ-ARC-013: subagents can spawn their own subagents (Task tool referenced in sub-agent prompts)", () => {
+  test("subagents can spawn their own subagents (Task tool referenced in sub-agent prompts)", () => {
     // Sub-agents that are expected to delegate: recon, enum, exploit, post, report
     // Each should reference Task tool or subagent spawning
     const delegatingAgents = ["recon", "enum", "exploit", "post", "report"]
@@ -213,7 +213,7 @@ describe("Recursive Delegation Model (Section 3.2.1)", () => {
     }
   })
 
-  test("REQ-ARC-014: delegation for context rot prevention instructed in master prompt", () => {
+  test("delegation for context rot prevention instructed in master prompt", () => {
     const combined = agents["pentest"].prompt
     // Master prompt should explain why delegation prevents context rot
     expect(combined).toContain("context")
@@ -221,13 +221,13 @@ describe("Recursive Delegation Model (Section 3.2.1)", () => {
     expect(combined).toContain("delegate")
   })
 
-  test("REQ-ARC-015-A: parent agents instructed to summarize, not copy full output", () => {
+  test("A: parent agents instructed to summarize, not copy full output", () => {
     // Master prompt should instruct summarization of sub-agent results
     expect(masterPrompt).toContain("summarize")
     expect(masterPrompt).toContain("Do NOT copy their entire output")
   })
 
-  test("REQ-ARC-016-A: general subagent serves as flexible workhorse", () => {
+  test("A: general subagent serves as flexible workhorse", () => {
     // The general agent is referenced in prompts for ad-hoc delegation
     // Note: general agent is not in loadAgents() — it's an OpenCode built-in
     // The reference should exist in relevant prompts though
@@ -261,13 +261,13 @@ describe("Background Sub-Agent Execution (Section 3.2.2)", () => {
 // =========================================================================
 
 describe("Context Injection for Sub-Agents (Section 3.2.3)", () => {
-  test("REQ-AGT-010: system.transform hook exists for engagement state injection", async () => {
+  test("system.transform hook exists for engagement state injection", async () => {
     // Verify the hook module exports the expected function
     const hookModule = await import("../../src/hooks/system-transform.js")
     expect(hookModule.systemTransformHook).toBeFunction()
   })
 
-  test("REQ-AGT-011: engagement state fields referenced in sub-agent prompts", () => {
+  test("engagement state fields referenced in sub-agent prompts", () => {
     // The master prompt should reference engagement state fields: ports, credentials, vulnerabilities
     const combined = agents["pentest"].prompt
     expect(combined).toContain("ports")
@@ -275,7 +275,7 @@ describe("Context Injection for Sub-Agents (Section 3.2.3)", () => {
     expect(combined).toContain("vulnerabilities")
   })
 
-  test("REQ-AGT-013: session working directory injection in system.transform hook", async () => {
+  test("session working directory injection in system.transform hook", async () => {
     // The hook should reference SessionDirectory
     const hookSource = readFileSync(
       join(agentsDir, "../hooks/system-transform.ts"),
@@ -285,7 +285,7 @@ describe("Context Injection for Sub-Agents (Section 3.2.3)", () => {
     expect(hookSource).toContain("SessionDirectory")
   })
 
-  test("REQ-AGT-013: base prompt instructs agents to use session directory", () => {
+  test("base prompt instructs agents to use session directory", () => {
     expect(basePrompt).toContain("Session Directory")
     expect(basePrompt).toContain("/session/")
   })
@@ -680,7 +680,7 @@ describe("Security Integration (prompt-level)", () => {
     expect(masterPrompt).toContain("authorized")
   })
 
-  test("REQ-SEC-033: research subagent warns about target data in external queries", () => {
+  test("research subagent warns about target data in external queries", () => {
     // The base prompt has the global rule; check research has context isolation
     expect(phasePrompts.research).toContain("ISOLATED context")
   })

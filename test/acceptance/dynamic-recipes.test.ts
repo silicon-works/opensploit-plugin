@@ -1,5 +1,5 @@
 /**
- * Feature 28: Dynamic Tool Recipes — Acceptance Tests
+ * Dynamic Tool Recipes — Acceptance Tests
  *
  * Each test maps to a specific REQ-RCP-* from:
  *   opensploit-vault/requirements/28-dynamic-tool-recipes.md
@@ -139,7 +139,7 @@ const SPEC_RECIPE_EXPLOIT_RUNNER = {
 // REQ-RCP-002: Recipe YAML format matches tool.yaml method entries
 // ===========================================================================
 
-describe("REQ-RCP-002: recipe YAML format validation", () => {
+describe("recipe YAML format validation", () => {
   const testSessionID = `test-rcp002-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
 
   afterEach(() => {
@@ -259,7 +259,7 @@ describe("REQ-RCP-002: recipe YAML format validation", () => {
 // REQ-RCP-004: Client allows calls to methods not in published registry
 // ===========================================================================
 
-describe("REQ-RCP-004: mcp-tool forwards unknown methods", () => {
+describe("mcp-tool forwards unknown methods", () => {
   const mcpTool = createMcpTool()
 
   test("known tool with unknown method does NOT return 'Method not found' error", async () => {
@@ -330,7 +330,7 @@ describe("REQ-RCP-004: mcp-tool forwards unknown methods", () => {
 // REQ-RCP-005 (extension): Sub-agent shares root session recipe directory
 // ===========================================================================
 
-describe("REQ-RCP-005: sub-agent recipe directory sharing via hierarchy", () => {
+describe("sub-agent recipe directory sharing via hierarchy", () => {
   const rootSessionID = `test-root-rcp005-${Date.now()}`
   const childSessionID = `test-child-rcp005-${Date.now()}`
 
@@ -393,86 +393,68 @@ describe("REQ-RCP-005: sub-agent recipe directory sharing via hierarchy", () => 
 })
 
 // ===========================================================================
-// REQ-RCP-006: Build agent prompt contains Tool Integration Workflow
+// REQ-RCP-006: Build agent prompt contains Custom Exploit / Wrapper Workflow
+//
+// Apr 2026: Recipes-as-MCP-methods retired. The build agent's Tool
+// Integration Workflow was rewritten to use the script-in-/session/exploits/
+// pattern (cli_in_container with binary=python3|bash|gcc against an agent-
+// authored script). These tests verify the NEW pattern is documented.
 // ===========================================================================
 
-describe("REQ-RCP-006: build agent Tool Integration Workflow", () => {
+describe("build agent Custom Exploit / Wrapper Workflow", () => {
   const agents = loadAgents()
   const buildPrompt = agents["pentest/build"].prompt
 
-  test("build agent prompt contains Tool Integration Workflow section", () => {
-    expect(buildPrompt).toContain("## Tool Integration Workflow")
+  test("build agent prompt contains Custom Exploit / Wrapper Workflow section", () => {
+    expect(buildPrompt).toContain("## Custom Exploit / Wrapper Workflow")
   })
 
-  test("Step 1: CHECK binary existence instructions", () => {
-    expect(buildPrompt).toContain("Step 1: CHECK if the binary exists")
-    expect(buildPrompt).toContain("which impacket-")
-    expect(buildPrompt).toContain("pip show")
-    expect(buildPrompt).toContain("pip install")
+  test("custom-exploit workflow points agents at /session/exploits/", () => {
+    // Build agent's primary path for ad-hoc exploits is now scripts in
+    // /session/exploits/ invoked via cli_in_container, regardless of
+    // whether recipes-as-methods come back later.
+    expect(buildPrompt).toContain("/session/exploits/")
+    expect(buildPrompt).toContain("cli_in_container")
   })
 
-  test("Step 2: EXTRACT parameter schema from --help", () => {
-    expect(buildPrompt).toContain("Step 2: EXTRACT the parameter schema")
-    expect(buildPrompt).toContain("--help")
-    expect(buildPrompt).toContain("flag")
-    expect(buildPrompt).toContain("type")
-    expect(buildPrompt).toContain("required")
+  test("Step 1: CHECK what's available via cli_in_container", () => {
+    expect(buildPrompt).toContain("Step 1: CHECK what's available")
+    expect(buildPrompt).toContain("impacket-")
+    expect(buildPrompt).toContain("pip3")
+    expect(buildPrompt).toContain("install --no-cache-dir")
   })
 
-  test("Step 3: CREATE recipe YAML with correct path", () => {
-    expect(buildPrompt).toContain("Step 3: CREATE a recipe YAML")
-    expect(buildPrompt).toContain("/session/tool_recipes/")
-    expect(buildPrompt).toContain("<tool_name>/<method_name>.yaml")
+  test("Step 2: WRITE the exploit / wrapper script", () => {
+    expect(buildPrompt).toContain("Step 2: WRITE the exploit / wrapper script")
+    expect(buildPrompt).toContain("Write")
+    expect(buildPrompt).toContain("/session/exploits/")
   })
 
-  test("Step 3: auth modes documented (target, domain, none)", () => {
-    // The prompt lists all three modes on one line: "auth: target | domain | none"
-    expect(buildPrompt).toContain("auth: target | domain | none")
-    // And describes each mode individually in the surrounding text
-    expect(buildPrompt).toContain('auth to "target" or "domain"')
-    expect(buildPrompt).toContain('auth: "none"')
+  test("Step 2: examples cover Python, bash, pwntools", () => {
+    expect(buildPrompt).toContain("Python exploit")
+    expect(buildPrompt).toContain("Bash wrapper")
+    expect(buildPrompt).toContain("Pwntools binary exploit")
+    // Pwntools imports + remote pattern
+    expect(buildPrompt).toContain("from pwn import")
   })
 
-  test("Step 3: recipe format YAML block present", () => {
-    expect(buildPrompt).toContain("name: <method_name>")
-    expect(buildPrompt).toContain("binary: <binary_path>")
-    expect(buildPrompt).toContain("auth: target | domain | none")
-    expect(buildPrompt).toContain("description:")
-    expect(buildPrompt).toContain("when_to_use:")
-  })
-
-  test("Step 3: framework-specific auth guidance present", () => {
-    // Spec requires: impacket target vs domain distinction
-    expect(buildPrompt).toContain("domain/user:pass@target")
-    expect(buildPrompt).toContain("domain/user:pass")
-    // Auth param inheritance
-    expect(buildPrompt).toContain("kerberos")
-    expect(buildPrompt).toContain("hashes")
-    expect(buildPrompt).toContain("dc_ip")
-    expect(buildPrompt).toContain("ccache_path")
-  })
-
-  test("Step 3: exploit-runner catch-all documented", () => {
+  test("Step 3: TEST the script locally via cli_in_container", () => {
+    expect(buildPrompt).toContain("Step 3: TEST the script locally")
+    expect(buildPrompt).toContain("cli_in_container")
     expect(buildPrompt).toContain("exploit-runner")
-    expect(buildPrompt).toContain('auth: "none"')
+    expect(buildPrompt).toContain("Edit")
   })
 
-  test("Step 4: TEST the recipe via mcp_tool", () => {
-    expect(buildPrompt).toContain("Step 4: TEST the recipe")
-    expect(buildPrompt).toContain("mcp_tool")
-    // Hot-reload documented
-    expect(buildPrompt).toContain("hot-reload")
-  })
-
-  test("Step 5: RETURN to calling agent with usage info", () => {
-    expect(buildPrompt).toContain("Step 5: RETURN to calling agent")
-    expect(buildPrompt).toContain("engagement state")
+  test("Step 4: RETURN with usage info + engagement state notes", () => {
+    expect(buildPrompt).toContain("Step 4: RETURN to calling agent")
+    expect(buildPrompt).toContain("cli_in_container")
     expect(buildPrompt).toContain("tacticalNotes")
   })
 
-  test("certipy and netexec frameworks mentioned in auth guidance", () => {
-    expect(buildPrompt).toContain("certipy")
-    expect(buildPrompt).toContain("netexec")
+  test("rationale section: why scripts in /session/", () => {
+    expect(buildPrompt).toContain("Why scripts in /session/")
+    expect(buildPrompt).toContain("parameterization")
+    expect(buildPrompt).toContain("tacticalNote")
   })
 })
 
@@ -480,7 +462,7 @@ describe("REQ-RCP-006: build agent Tool Integration Workflow", () => {
 // REQ-RCP-002 (edge cases): Recipe format edge cases
 // ===========================================================================
 
-describe("REQ-RCP-002: recipe format edge cases", () => {
+describe("recipe format edge cases", () => {
   const testSessionID = `test-rcp002-edge-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
 
   afterEach(() => {

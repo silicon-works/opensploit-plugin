@@ -1,5 +1,5 @@
 /**
- * Feature 11: Container Management — Acceptance Tests
+ * Container Management — Acceptance Tests
  *
  * Each test maps to a specific REQ-* from:
  *   opensploit-vault/requirements/11-container-management.md
@@ -115,7 +115,7 @@ describe("REQ-MCP-010/REQ-FUN-040: on-demand image pulling", () => {
 //  active calls prevent idle timeout.)
 // =========================================================================
 
-describe("REQ-FUN-043: idle timeout configuration", () => {
+describe("idle timeout configuration", () => {
   test("ContainerOptions interface accepts idleTimeout field", () => {
     // Type-level test: verify the interface shape compiles
     const opts: ContainerManager.ContainerOptions = {

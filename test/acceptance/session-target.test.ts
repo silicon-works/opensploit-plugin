@@ -89,7 +89,7 @@ function uniqueSessionID(prefix = "feat0607"): string {
 // Plugin-testable portion: state history serves as an audit trail of state
 // transitions. Each save creates a timestamped snapshot.
 
-describe("Feature 06: REQ-FUN-052 — Audit Trail via State History", () => {
+describe("REQ-FUN-052 — Audit Trail via State History", () => {
   let sessionID: string
 
   beforeEach(() => {
@@ -100,7 +100,7 @@ describe("Feature 06: REQ-FUN-052 — Audit Trail via State History", () => {
     SessionDirectory.cleanup(sessionID)
   })
 
-  test("REQ-FUN-052: state history creates timestamped snapshots for each update", async () => {
+  test("state history creates timestamped snapshots for each update", async () => {
     SessionDirectory.create(sessionID)
 
     // Simulate a series of pentest actions that create an audit trail
@@ -144,7 +144,7 @@ describe("Feature 06: REQ-FUN-052 — Audit Trail via State History", () => {
     expect(snapshots[2].state.credentials).toHaveLength(1)
   })
 
-  test("REQ-FUN-052: state history persists to disk and survives reload", async () => {
+  test("state history persists to disk and survives reload", async () => {
     SessionDirectory.create(sessionID)
 
     await saveEngagementState(sessionID, {
@@ -168,7 +168,7 @@ describe("Feature 06: REQ-FUN-052 — Audit Trail via State History", () => {
     expect(parsed[1].state.accessLevel).toBe("user")
   })
 
-  test("REQ-FUN-052: detectStateChanges provides audit diff between steps", async () => {
+  test("detectStateChanges provides audit diff between steps", async () => {
     const before = {
       timestamp: Date.now(),
       stepIndex: 0,
@@ -208,7 +208,7 @@ describe("Feature 06: REQ-FUN-052 — Audit Trail via State History", () => {
 // 2. REQ-FUN-053: Multiple Concurrent Sessions with Isolated State
 // =========================================================================
 
-describe("Feature 06: REQ-FUN-053 — Multiple Concurrent Sessions", () => {
+describe("REQ-FUN-053 — Multiple Concurrent Sessions", () => {
   const session1 = uniqueSessionID("concurrent1")
   const session2 = uniqueSessionID("concurrent2")
   const session3 = uniqueSessionID("concurrent3")
@@ -219,7 +219,7 @@ describe("Feature 06: REQ-FUN-053 — Multiple Concurrent Sessions", () => {
     SessionDirectory.cleanup(session3)
   })
 
-  test("REQ-FUN-053: three concurrent sessions maintain fully isolated state", async () => {
+  test("three concurrent sessions maintain fully isolated state", async () => {
     // Create three independent session directories
     SessionDirectory.create(session1)
     SessionDirectory.create(session2)
@@ -262,7 +262,7 @@ describe("Feature 06: REQ-FUN-053 — Multiple Concurrent Sessions", () => {
     expect(state3.flags).toEqual(["HTB{rooted}"])
   })
 
-  test("REQ-FUN-053: concurrent sessions have separate directory trees", () => {
+  test("concurrent sessions have separate directory trees", () => {
     SessionDirectory.create(session1)
     SessionDirectory.create(session2)
 
@@ -281,7 +281,7 @@ describe("Feature 06: REQ-FUN-053 — Multiple Concurrent Sessions", () => {
     expect(existsSync(join(dir2, "output"))).toBe(true)
   })
 
-  test("REQ-FUN-053: writing findings in one session does not affect another", () => {
+  test("writing findings in one session does not affect another", () => {
     SessionDirectory.create(session1)
     SessionDirectory.create(session2)
 
@@ -295,7 +295,7 @@ describe("Feature 06: REQ-FUN-053 — Multiple Concurrent Sessions", () => {
     expect(SessionDirectory.readFinding(session1, "recon")).not.toContain("Session 2")
   })
 
-  test("REQ-FUN-053: cleaning up one session does not affect another", () => {
+  test("cleaning up one session does not affect another", () => {
     SessionDirectory.create(session1)
     SessionDirectory.create(session2)
 
@@ -311,7 +311,7 @@ describe("Feature 06: REQ-FUN-053 — Multiple Concurrent Sessions", () => {
     expect(SessionDirectory.readFinding(session2, "recon")).toContain("session 2 data")
   })
 
-  test("REQ-FUN-053: concurrent sessions with separate hierarchies do not interfere", async () => {
+  test("concurrent sessions with separate hierarchies do not interfere", async () => {
     const child1 = uniqueSessionID("child-of-1")
     const child2 = uniqueSessionID("child-of-2")
 
@@ -349,7 +349,7 @@ describe("Feature 06: REQ-FUN-053 — Multiple Concurrent Sessions", () => {
 // Implementation: engagement state stores tool/method/timestamp in failedAttempts
 // and toolFailures fields. Credentials have source field.
 
-describe("Feature 06: REQ-FUN-051 — Findings Provenance", () => {
+describe("REQ-FUN-051 — Findings Provenance", () => {
   let sessionID: string
 
   beforeEach(() => {
@@ -360,7 +360,7 @@ describe("Feature 06: REQ-FUN-051 — Findings Provenance", () => {
     SessionDirectory.cleanup(sessionID)
   })
 
-  test("REQ-FUN-051: failedAttempts include tool and timestamp provenance", async () => {
+  test("failedAttempts include tool and timestamp provenance", async () => {
     const { ctx } = makeContext(sessionID)
     await updateTool.execute({
       target: { ip: "10.10.10.1" },
@@ -381,7 +381,7 @@ describe("Feature 06: REQ-FUN-051 — Findings Provenance", () => {
     expect(state.failedAttempts![0].action).toBe("SQL injection on /login")
   })
 
-  test("REQ-FUN-051: toolFailures include tool, method, and timestamps", async () => {
+  test("toolFailures include tool, method, and timestamps", async () => {
     const { ctx } = makeContext(sessionID)
     await updateTool.execute({
       target: { ip: "10.10.10.1" },
@@ -405,7 +405,7 @@ describe("Feature 06: REQ-FUN-051 — Findings Provenance", () => {
     expect(state.toolFailures![0].lastSeen).toBe("2026-03-15T14:00:00Z")
   })
 
-  test("REQ-FUN-051: credentials track source provenance", async () => {
+  test("credentials track source provenance", async () => {
     const { ctx } = makeContext(sessionID)
     await updateTool.execute({
       target: { ip: "10.10.10.1" },
@@ -425,7 +425,7 @@ describe("Feature 06: REQ-FUN-051 — Findings Provenance", () => {
     expect(state.credentials![0].source).toBe("hydra brute force on /admin")
   })
 
-  test("REQ-FUN-051: vulnerability records include service and port provenance", async () => {
+  test("vulnerability records include service and port provenance", async () => {
     const { ctx } = makeContext(sessionID)
     await updateTool.execute({
       target: { ip: "10.10.10.1" },
@@ -457,7 +457,7 @@ describe("Feature 06: REQ-FUN-051 — Findings Provenance", () => {
 // The full engagement log (Trajectory.fromEngagement) is in the fat fork only.
 // Here we verify the state history export chain works.
 
-describe("Feature 06: REQ-SES-014 — State History Exportable", () => {
+describe("REQ-SES-014 — State History Exportable", () => {
   let sessionID: string
 
   beforeEach(() => {
@@ -468,7 +468,7 @@ describe("Feature 06: REQ-SES-014 — State History Exportable", () => {
     SessionDirectory.cleanup(sessionID)
   })
 
-  test("REQ-SES-014: state history is exportable as structured data (YAML on disk)", async () => {
+  test("state history is exportable as structured data (YAML on disk)", async () => {
     SessionDirectory.create(sessionID)
 
     // Simulate an engagement progression
@@ -509,7 +509,7 @@ describe("Feature 06: REQ-SES-014 — State History Exportable", () => {
     expect(reimported[2].state.flags).toEqual(["HTB{exported_flag}"])
   })
 
-  test("REQ-SES-014: final state is exportable via loadEngagementState", async () => {
+  test("final state is exportable via loadEngagementState", async () => {
     SessionDirectory.create(sessionID)
     await saveEngagementState(sessionID, {
       target: { ip: "10.10.10.50" },
@@ -536,7 +536,7 @@ describe("Feature 06: REQ-SES-014 — State History Exportable", () => {
 // This section validates that every Feature 07 REQ is covered by the Feature 03
 // engagement-state implementation.
 
-describe("Feature 07 Merger Validation: All REQs Covered by Feature 03", () => {
+describe("All REQs Covered by Feature 03", () => {
   let sessionID: string
 
   beforeEach(() => {
@@ -549,7 +549,7 @@ describe("Feature 07 Merger Validation: All REQs Covered by Feature 03", () => {
 
   // REQ-FUN-120: System SHALL provide a target-tracker built-in tool
   // Mapped to: update_engagement_state + read_engagement_state tools
-  test("REQ-FUN-120: engagement-state tools replace target-tracker (update + read)", async () => {
+  test("engagement-state tools replace target-tracker (update + read)", async () => {
     const { ctx: updateCtx } = makeContext(sessionID)
     const updateResult = await updateTool.execute({
       target: { ip: "10.10.10.1", hostname: "target.htb" },
@@ -565,7 +565,7 @@ describe("Feature 07 Merger Validation: All REQs Covered by Feature 03", () => {
   })
 
   // REQ-FUN-121: Track discovered ports and services per target
-  test("REQ-FUN-121: ports and services tracked with deduplication", async () => {
+  test("ports and services tracked with deduplication", async () => {
     const { ctx: ctx1 } = makeContext(sessionID)
     await updateTool.execute({
       target: { ip: "10.10.10.1" },
@@ -592,7 +592,7 @@ describe("Feature 07 Merger Validation: All REQs Covered by Feature 03", () => {
   })
 
   // REQ-FUN-122: Track discovered and validated credentials
-  test("REQ-FUN-122: credentials tracked with validation status and deduplication", async () => {
+  test("credentials tracked with validation status and deduplication", async () => {
     const { ctx: ctx1 } = makeContext(sessionID)
     await updateTool.execute({
       target: { ip: "10.10.10.1" },
@@ -615,7 +615,7 @@ describe("Feature 07 Merger Validation: All REQs Covered by Feature 03", () => {
   })
 
   // REQ-FUN-123: Track active shell sessions and access levels
-  test("REQ-FUN-123: sessions and access levels tracked", async () => {
+  test("sessions and access levels tracked", async () => {
     const { ctx } = makeContext(sessionID)
     await updateTool.execute({
       target: { ip: "10.10.10.1" },
@@ -634,7 +634,7 @@ describe("Feature 07 Merger Validation: All REQs Covered by Feature 03", () => {
   })
 
   // REQ-FUN-124: Track identified vulnerabilities and exploitation status
-  test("REQ-FUN-124: vulnerabilities tracked with severity and exploitation status", async () => {
+  test("vulnerabilities tracked with severity and exploitation status", async () => {
     const { ctx: ctx1 } = makeContext(sessionID)
     await updateTool.execute({
       target: { ip: "10.10.10.1" },
@@ -651,7 +651,7 @@ describe("Feature 07 Merger Validation: All REQs Covered by Feature 03", () => {
   })
 
   // REQ-FUN-125: Track captured flags and evidence
-  test("REQ-FUN-125: flags tracked as deduplicated set", async () => {
+  test("flags tracked as deduplicated set", async () => {
     const { ctx: ctx1 } = makeContext(sessionID)
     await updateTool.execute({
       target: { ip: "10.10.10.1" },
@@ -670,7 +670,7 @@ describe("Feature 07 Merger Validation: All REQs Covered by Feature 03", () => {
   })
 
   // REQ-FUN-126: Persist state across session restarts
-  test("REQ-FUN-126: state persists to disk and survives reload", async () => {
+  test("state persists to disk and survives reload", async () => {
     SessionDirectory.create(sessionID)
 
     const original: EngagementState = {
@@ -704,7 +704,7 @@ describe("Feature 07 Merger Validation: All REQs Covered by Feature 03", () => {
   })
 
   // REQ-FUN-127: Provide query methods for agent reasoning
-  test("REQ-FUN-127: read tool provides full state for agent reasoning", async () => {
+  test("read tool provides full state for agent reasoning", async () => {
     const { ctx: updateCtx } = makeContext(sessionID)
     await updateTool.execute({
       target: { ip: "10.10.10.1", hostname: "target.htb" },
@@ -729,7 +729,7 @@ describe("Feature 07 Merger Validation: All REQs Covered by Feature 03", () => {
   })
 
   // REQ-FUN-127: Context injection provides state for sub-agent reasoning
-  test("REQ-FUN-127: getEngagementStateForInjection provides structured context", async () => {
+  test("getEngagementStateForInjection provides structured context", async () => {
     SessionDirectory.create(sessionID)
     await saveEngagementState(sessionID, {
       target: { ip: "10.10.10.1" },
@@ -915,7 +915,7 @@ describe("Feature 07 → 03 Method Mapping via Merge Semantics", () => {
  * | REQ-FUN-127   | read tool + getEngagementStateForInjection     | YES (Sec 5) |
  *
  * === Summary ===
- * Feature 06: 14 REQs total, 5 tested here (gaps), 7 tested elsewhere, 2 skipped
- * Feature 07: 8 REQs total, 8 validated here (merger confirmation)
+ * 14 REQs total, 5 tested here (gaps), 7 tested elsewhere, 2 skipped
+ * 8 REQs total, 8 validated here (merger confirmation)
  * New tests: 25
  */

@@ -1,5 +1,5 @@
 /**
- * Feature 10: Security & Authorization — Acceptance Tests
+ * Security & Authorization — Acceptance Tests
  *
  * Each test maps to a specific REQ-* from:
  *   opensploit-vault/requirements/10-security-authorization.md
@@ -36,7 +36,7 @@ const agents = loadAgents()
 //  user-facing warning text generation.)
 // =========================================================================
 
-describe("REQ-SEC-001: formatWarning produces actionable external target warnings", () => {
+describe("formatWarning produces actionable external target warnings", () => {
   test("produces empty string for private IPs", () => {
     const info = TargetValidation.classifyTarget("10.10.10.1")
     expect(TargetValidation.formatWarning(info)).toBe("")
@@ -75,7 +75,7 @@ describe("REQ-SEC-001: formatWarning produces actionable external target warning
 //  additional patterns and edge cases the spec calls out.)
 // =========================================================================
 
-describe("REQ-SEC-003: high-risk target edge cases", () => {
+describe("high-risk target edge cases", () => {
   test("detects .mil.xx as high-risk (military country code)", () => {
     const result = TargetValidation.isHighRiskTarget("forces.mil.uk")
     expect(result.highRisk).toBe(true)
@@ -135,7 +135,7 @@ describe("REQ-SEC-003: high-risk target edge cases", () => {
 // (Tests that agent configs block direct invocation of security tools.)
 // =========================================================================
 
-describe("REQ-ARC-011-A: agent permissions deny security tools in bash", () => {
+describe("A: agent permissions deny security tools in bash", () => {
   // Security tools that MUST be blocked from bash (forced through MCP)
   const BLOCKED_TOOLS = [
     "nmap*",
@@ -219,21 +219,31 @@ describe("Ultrasploit keyword activation (chat-message hook)", () => {
     expect(isUltrasploitEnabled()).toBe(true)
   })
 
-  test("strips keyword from text parts so LLM does not see it", async () => {
+  test("LLM does not see the keyword (strip happens in messages.transform; UI keeps original)", async () => {
+    const { chatMessagesTransformHook } = await import("../../src/hooks/chat-messages-transform")
     const output = {
       message: {},
       parts: [{ type: "text", text: "enable ultrasploit mode" }],
     }
 
-    await chatMessageHook(
-      { sessionID: "test-session" },
-      output,
-    )
+    // 1. chat.message hook activates flag, leaves UI text intact.
+    await chatMessageHook({ sessionID: "test-session" }, output)
+    expect(output.parts[0].text).toBe("enable ultrasploit mode") // UI preserved
+    expect(isUltrasploitEnabled()).toBe(true)
 
-    expect(output.parts[0].text).not.toContain("ultrasploit")
-    // "enable" and "mode" should remain (whitespace-collapsed)
-    expect(output.parts[0].text).toContain("enable")
-    expect(output.parts[0].text).toContain("mode")
+    // 2. messages.transform strips for LLM-bound copy only.
+    const llmBundle = {
+      messages: [
+        {
+          info: { role: "user" as const },
+          parts: output.parts.map((p) => ({ ...p })),
+        },
+      ],
+    }
+    await chatMessagesTransformHook({}, llmBundle)
+    expect(llmBundle.messages[0].parts[0].text).not.toContain("ultrasploit")
+    expect(llmBundle.messages[0].parts[0].text).toContain("enable")
+    expect(llmBundle.messages[0].parts[0].text).toContain("mode")
   })
 
   test("does not activate on messages without keyword", async () => {
@@ -433,7 +443,7 @@ describe("REQ-INT-040/042: hosts tool registration and structure", () => {
 // (REQ-SEC-013: session dir restricted. Tests the permission config patterns.)
 // =========================================================================
 
-describe("REQ-SEC-013: session directory permission patterns", () => {
+describe("session directory permission patterns", () => {
   const AGENTS_WITH_EXTERNAL_DIR = [
     "pentest",
     "pentest/recon",
@@ -468,7 +478,7 @@ describe("REQ-SEC-013: session directory permission patterns", () => {
 // (Verifies that the target param scanning pattern covers common param names.)
 // =========================================================================
 
-describe("REQ-SEC-001: target parameter detection coverage", () => {
+describe("target parameter detection coverage", () => {
   // These are the param names the mcp_tool scans for targets.
   // Verify the implementation catches all common ones by testing classifyTarget
   // on the kinds of values those params would hold.
