@@ -455,51 +455,51 @@ describe("ultrasploit chat-message hook", () => {
     expect(output.parts[0].text).toBe("try ultrasploiting the target")
   })
 
-  test("20a. multiple 'ultrasploit' in one message — all stripped", async () => {
+  test("20a. multiple 'ultrasploit' in one message — chat.message preserves UI text, only flips flag", async () => {
+    // Apr 2026: stripping moved to chat-messages-transform (LLM-side only)
+    // so the UI shows what the user typed.
     const { input, output } = makeMessage(
       "ultrasploit do the thing ultrasploit",
     )
     await chatMessageHook(input, output)
     expect(isUltrasploitEnabled()).toBe(true)
-    // Both occurrences should be stripped
-    expect(output.parts[0].text).not.toContain("ultrasploit")
+    expect(output.parts[0].text).toBe("ultrasploit do the thing ultrasploit")
   })
 
-  // BUG: The KEYWORD_REGEX uses /g flag. The .test() method on a /g regex
-  // advances lastIndex. If .some() calls .test() on multiple parts, the
-  // lastIndex from part[0]'s .test() persists to part[1]'s .test(),
-  // potentially causing missed matches on alternating calls.
-  test("20b. FIXED: regex lastIndex reset + disable detection (BUG-SH-9/SH-12)", async () => {
+  // The detection regex is now non-`g`, so there's no lastIndex state to
+  // race on. The hook only ever ENABLES — disabling is via `/ultrasploit`
+  // TUI toggle, never via chat keyword.
+  test("20b. keyword chat enables but never disables", async () => {
     // First call — activates ultrasploit
     const msg1 = makeMessage("ultrasploit go")
     await chatMessageHook(msg1.input, msg1.output)
     expect(isUltrasploitEnabled()).toBe(true)
 
-    // Second call — "stop" triggers disable detection (BUG-SH-12 fix)
+    // Second call — "ultrasploit stop" does NOT disable; mode stays on.
     const msg2 = makeMessage("ultrasploit stop")
     await chatMessageHook(msg2.input, msg2.output)
-    expect(isUltrasploitEnabled()).toBe(false) // Disabled by "stop" keyword
+    expect(isUltrasploitEnabled()).toBe(true)
   })
 
   // More thorough test: three consecutive calls to definitively catch the alternation
-  test("20c. BUG PROOF: three consecutive activations — all must succeed", async () => {
+  test("20c. BUG PROOF: three consecutive activations — all must succeed (text preserved)", async () => {
     for (let i = 0; i < 3; i++) {
       setUltrasploit(false)
       const msg = makeMessage(`run ultrasploit now ${i}`)
       await chatMessageHook(msg.input, msg.output)
       expect(isUltrasploitEnabled()).toBe(true)
-      expect(msg.output.parts[0].text).not.toContain("ultrasploit")
+      // UI text preserved — strip is LLM-side only now
+      expect(msg.output.parts[0].text).toBe(`run ultrasploit now ${i}`)
     }
   })
 
   test("21. 'ultrasploit' in markdown code block — still activates (no code-block exclusion)", async () => {
     const { input, output } = makeMessage("check `ultrasploit` status")
     await chatMessageHook(input, output)
-    // The regex does not exclude code blocks — it will match inside backticks
-    // This may or may not be desired behavior. Documenting what actually happens.
+    // Activation regex doesn't exclude backticks — flag flips
     expect(isUltrasploitEnabled()).toBe(true)
-    // The keyword is stripped even inside backticks
-    expect(output.parts[0].text).not.toContain("ultrasploit")
+    // UI text preserved
+    expect(output.parts[0].text).toBe("check `ultrasploit` status")
   })
 
   test("22. TUI kv state sync: chatMessageHook sets in-memory state only", async () => {
@@ -525,27 +525,26 @@ describe("ultrasploit chat-message hook", () => {
     expect(isUltrasploitEnabled()).toBe(true)
   })
 
-  test("activation strips keyword and collapses whitespace", async () => {
+  test("activation flips flag; UI text preserved (strip is LLM-side)", async () => {
     const { input, output } = makeMessage("scan ultrasploit target 10.0.0.1")
     await chatMessageHook(input, output)
     expect(isUltrasploitEnabled()).toBe(true)
-    // Keyword removed and double spaces collapsed
-    expect(output.parts[0].text).toBe("scan target 10.0.0.1")
+    expect(output.parts[0].text).toBe("scan ultrasploit target 10.0.0.1")
   })
 
   test("case insensitive activation", async () => {
     const { input, output } = makeMessage("ULTRASPLOIT go")
     await chatMessageHook(input, output)
     expect(isUltrasploitEnabled()).toBe(true)
-    expect(output.parts[0].text).not.toContain("ULTRASPLOIT")
+    // UI preserves whatever the user typed
+    expect(output.parts[0].text).toBe("ULTRASPLOIT go")
   })
 
-  test("message that is ONLY 'ultrasploit' becomes empty after stripping", async () => {
+  test("message that is ONLY 'ultrasploit' — text preserved, flag flips", async () => {
     const { input, output } = makeMessage("ultrasploit")
     await chatMessageHook(input, output)
     expect(isUltrasploitEnabled()).toBe(true)
-    // After stripping and trimming, text should be empty string
-    expect(output.parts[0].text).toBe("")
+    expect(output.parts[0].text).toBe("ultrasploit")
   })
 
   test("multiple text parts — keyword in second part", async () => {
@@ -558,10 +557,9 @@ describe("ultrasploit chat-message hook", () => {
     }
     await chatMessageHook({ sessionID: "s", agent: "pentest" }, output)
     expect(isUltrasploitEnabled()).toBe(true)
-    // First part unchanged
+    // Both parts preserved verbatim
     expect(output.parts[0].text).toBe("scan the target")
-    // Second part stripped
-    expect(output.parts[1].text).toBe("")
+    expect(output.parts[1].text).toBe("ultrasploit")
   })
 
   test("non-text parts are ignored", async () => {
