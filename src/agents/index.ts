@@ -19,8 +19,9 @@ function readPrompt(name: string): string {
 }
 
 /**
- * Bash commands denied for pentest agents — forces MCP tool usage (REQ-ARC-011-A).
- * These tools MUST be invoked through mcp_tool for proper isolation and logging.
+ * Bash commands denied for pentest agents — forces them to invoke security
+ * tools through `cli_in_container` / `mcp_tool` so the calls run in isolated
+ * containers with logging.
  */
 const bashSecurityDenials: Record<string, "allow" | "ask" | "deny"> = {
   "*": "allow",
@@ -60,12 +61,27 @@ const pentestExternalDir: Record<string, "allow" | "ask" | "deny"> = {
   "/tmp/opensploit-session-*/**": "allow",
 }
 
-/** Shared permission config for most pentest agents (not report). */
+/**
+ * Shared permission ruleset for pentest sub-agents. Order matters: the
+ * permission system uses `findLast` for resolution, so specific patterns
+ * must follow general ones to win.
+ *
+ *   - `todowrite: "allow"` — sub-agents get their own scratchpad todo list.
+ *   - `task: { "*": "deny", "pentest/*": "allow" }` — restricts task
+ *     spawning to pentest/* agents only.
+ *
+ * The master agent overrides `task` to a blanket allow (see `pentest`
+ * config below) because the master may spawn any agent type, not just
+ * pentest/*. Recursive depth and the tool-runner exemption are enforced
+ * fork-side in tool/task.ts via session-level permission rules.
+ */
 const pentestPermission = {
   "*": "allow" as const,
   doom_loop: "ask" as const,
   external_directory: pentestExternalDir,
   bash: bashSecurityDenials,
+  todowrite: "allow" as const,
+  task: { "*": "deny" as const, "pentest/*": "allow" as const },
 }
 
 /**
@@ -103,6 +119,9 @@ export function loadAgents(): Record<string, AgentConfig> {
         ...pentestPermission,
         question: "allow",
         plan_enter: "allow",
+        // Master may spawn any agent type, not just pentest/*. Override the
+        // sub-agent restriction on `task` to a blanket allow.
+        task: "allow" as const,
       },
     },
 
@@ -153,12 +172,15 @@ export function loadAgents(): Record<string, AgentConfig> {
         "Reporting phase - aggregate findings and generate comprehensive reports",
       prompt: base + "\n\n" + readPrompt("pentest/report.txt"),
       hidden: true,
-      // Report agent: no bash, just reads findings and writes reports
+      // Report agent: no bash, no spawning. Only reads findings and writes
+      // reports. todowrite enabled so it can track its report sections.
       permission: {
         "*": "allow",
         doom_loop: "ask",
         external_directory: pentestExternalDir,
         bash: { "*": "deny" },
+        todowrite: "allow",
+        task: { "*": "deny" },
       },
     },
 
@@ -190,9 +212,13 @@ export function loadAgents(): Record<string, AgentConfig> {
       prompt: base + "\n\n" + readPrompt("pentest/captcha.txt"),
       temperature: 0.2,
       hidden: true,
+      // Captcha is a leaf executor — it does VNC handover, not delegation.
+      // Explicit task deny is defense-in-depth alongside the session-level
+      // restriction set in tool/task.ts.
       permission: {
         ...pentestPermission,
         question: "allow",
+        task: { "*": "deny" as const },
       },
     },
 
@@ -204,7 +230,13 @@ export function loadAgents(): Record<string, AgentConfig> {
       prompt: base + "\n\n" + readPrompt("pentest/tool-runner.txt"),
       temperature: 0.1,
       hidden: true,
-      permission: pentestPermission,
+      // Tool-runner is a leaf executor by design — its prompt explicitly
+      // forbids spawning. Explicit task deny is defense-in-depth alongside
+      // the session-level restriction set in tool/task.ts.
+      permission: {
+        ...pentestPermission,
+        task: { "*": "deny" as const },
+      },
     },
   }
 }
