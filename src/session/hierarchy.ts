@@ -1,14 +1,15 @@
 /**
- * Session Hierarchy Tracker
+ * In-memory tracker of parent-child relationships between sessions.
  *
- * Tracks parent-child relationships between sessions for permission bubbling.
- * This module is designed to be imported by both Session and Permission
- * without causing circular dependencies.
+ * Used to look up a session's root (for routing per-engagement state) and
+ * to compute depth (for the system prompt's delegation guidance). Populated
+ * via the `session.created` event hook so the map is hydrated as sub-agents
+ * are spawned during the lifetime of the process.
  *
- * Requirements:
- * - REQ-AGT-004: Permission requests from sub-agents SHALL bubble to root session
- * - Avoids schema changes by using in-memory cache
- * - Session.parentID remains source of truth
+ * The DB column `session.parent_id` remains the source of truth; this map
+ * is a cache to avoid round-tripping through the SDK on every system-prompt
+ * build. After process restart the map is empty for previously-created
+ * sessions until they're touched again.
  */
 
 import { createLog } from "../util/log"
@@ -59,6 +60,60 @@ export function getRootSession(sessionID: string): string {
 export function hasParent(sessionID: string): boolean {
   const root = rootSessionMap.get(sessionID)
   return root !== undefined && root !== sessionID
+}
+
+/**
+ * Get the immediate parent of a session, if registered. Returns undefined
+ * for root sessions and for sessions not yet registered.
+ */
+export function getDirectParent(sessionID: string): string | undefined {
+  const parent = rootSessionMap.get(sessionID)
+  if (parent === undefined || parent === sessionID) return undefined
+  return parent
+}
+
+/**
+ * True iff this session is at depth-2 or deeper — i.e. its direct parent
+ * is itself a sub-agent. Used to phrase the delegation guidance in the
+ * system prompt differently for leaves vs first-level sub-agents.
+ */
+export function isLeafSubagent(sessionID: string): boolean {
+  const directParent = getDirectParent(sessionID)
+  if (directParent === undefined) return false
+  return hasParent(directParent)
+}
+
+/**
+ * Walk the parent chain via the SDK and populate the in-memory map.
+ *
+ * The map is only populated when sessions are CREATED during the lifetime
+ * of the process (via the `session.created` event hook). After a process
+ * restart, sessions that already exist in the DB aren't in the map until
+ * we look them up. Callers that need depth-aware behavior for arbitrary
+ * sessions should call this first.
+ *
+ * The fetcher is injected so tests don't need a real SDK client. Errors
+ * from the fetcher are swallowed — hydration is best-effort.
+ */
+export async function hydrateHierarchy(
+  sessionID: string,
+  fetcher: (id: string) => Promise<{ parentID?: string | null } | undefined>,
+): Promise<void> {
+  let current: string | undefined = sessionID
+  const visited = new Set<string>()
+  while (current && !visited.has(current)) {
+    visited.add(current)
+    if (rootSessionMap.has(current)) return // chain joins to known map state
+    let session: { parentID?: string | null } | undefined
+    try {
+      session = await fetcher(current)
+    } catch {
+      return
+    }
+    if (!session?.parentID) return // reached root
+    rootSessionMap.set(current, session.parentID)
+    current = session.parentID
+  }
 }
 
 /**
