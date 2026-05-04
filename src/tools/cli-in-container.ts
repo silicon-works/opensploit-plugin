@@ -221,11 +221,18 @@ export function createCliInContainerTool() {
         .describe(
           "Optional binary override. For multi-sub-binary toolkits (impacket — has impacket-secretsdump, impacket-psexec, etc., each as a separate executable), the registry entry omits top-level 'binary:' and each usage_patterns[] declares its own binary field. Pass that value here. For single-binary tools (curl, sqlmap), omit this — the registry's top-level binary is used.",
         ),
+      env: tool.schema
+        .string()
+        .optional()
+        .describe(
+          "Optional JSON object of environment variables for the tool subprocess. Use this for Kerberos KRB5CCNAME and clock-skew FAKETIME instead of bash -c wrappers. Example: '{\"KRB5CCNAME\":\"/session/output/credentials/admin.ccache\"}'. Allowed keys: container knobs FAKETIME and FAKETIME_DONT_FAKE_MONOTONIC, plus per-tool extras declared in that tool's tool.yaml under `allowed_env` (e.g. KRB5CCNAME, KRB5_CONFIG for the Kerberos tools). FAKETIME is hoisted to the container's clockOffset and may restart the container if the offset changes.",
+        ),
     },
     async execute(params, ctx: ToolContext): Promise<string> {
       const toolName = params.tool.trim()
       const commandStr = params.command
       const binaryOverride = params.binary?.trim()
+      const envParam = (params as { env?: string }).env
       const warnings: string[] = []
       const startTime = Date.now()
 
@@ -253,6 +260,83 @@ export function createCliInContainerTool() {
           null,
           2,
         )
+      }
+
+      // ── env arg validation ──────────────────────────────────
+      // Two categories:
+      //   - Container knobs (CONTAINER_KNOB_KEYS): hoisted to ContainerOptions,
+      //     never passed to the tool subprocess. FAKETIME's value drives the
+      //     container's libfaketime clock offset.
+      //   - Tool-process env: must be declared in the tool's tool.yaml under
+      //     `allowed_env`. No global allowlist — every tool-facing env var is
+      //     a registry decision, visible in that tool's yaml.
+      const CONTAINER_KNOB_KEYS = new Set(["FAKETIME", "FAKETIME_DONT_FAKE_MONOTONIC"])
+      let envArg: Record<string, string> | undefined
+      let clockOffsetFromEnv: string | undefined
+
+      if (envParam && envParam.trim()) {
+        let parsed: unknown
+        try {
+          parsed = JSON.parse(envParam)
+        } catch (e) {
+          return JSON.stringify(
+            {
+              status: "error",
+              tool: toolName,
+              error: `env arg is not valid JSON: ${e instanceof Error ? e.message : String(e)}`,
+              rejected_shape: "env_invalid_json",
+            },
+            null,
+            2,
+          )
+        }
+        if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+          return JSON.stringify(
+            {
+              status: "error",
+              tool: toolName,
+              error: `env arg must be a JSON object (got ${Array.isArray(parsed) ? "array" : typeof parsed})`,
+              rejected_shape: "env_not_object",
+            },
+            null,
+            2,
+          )
+        }
+        const envObj = parsed as Record<string, unknown>
+        const toolAllow = new Set((toolDef.allowed_env ?? []) as string[])
+        for (const key of Object.keys(envObj)) {
+          if (!CONTAINER_KNOB_KEYS.has(key) && !toolAllow.has(key)) {
+            return JSON.stringify(
+              {
+                status: "error",
+                tool: toolName,
+                error: `env var "${key}" not allowed for tool "${toolName}". Declare it in this tool's tool.yaml under \`allowed_env\`.`,
+                rejected_shape: "env_not_allowed",
+                rejected_key: key,
+                allowed_for_this_tool: [...toolAllow].sort(),
+                container_knobs: [...CONTAINER_KNOB_KEYS].sort(),
+              },
+              null,
+              2,
+            )
+          }
+          if (typeof envObj[key] !== "string") {
+            return JSON.stringify(
+              {
+                status: "error",
+                tool: toolName,
+                error: `env arg values must be strings; got ${typeof envObj[key]} for key "${key}"`,
+                rejected_shape: "env_value_not_string",
+              },
+              null,
+              2,
+            )
+          }
+        }
+        const envClean = envObj as Record<string, string>
+        if (envClean.FAKETIME !== undefined) clockOffsetFromEnv = envClean.FAKETIME
+        for (const knob of CONTAINER_KNOB_KEYS) delete envClean[knob]
+        if (Object.keys(envClean).length > 0) envArg = envClean
       }
 
       if (!toolDef.image) {
@@ -389,6 +473,7 @@ export function createCliInContainerTool() {
             binary,
             args: cmdTokens,
             max_runtime: serverMaxRuntimeSec,
+            ...(envArg ? { env: envArg } : {}),
           },
           {
             sessionDir,
@@ -398,6 +483,10 @@ export function createCliInContainerTool() {
             // Client backstop = server cap + 60 s grace (server should fire first).
             maxRuntime: maxRuntimeMs + 60_000,
             idleTimeout: idleMs,
+            // FAKETIME from agent env arg becomes ContainerOptions.clockOffset,
+            // which the container manager wires into libfaketime. The
+            // container restarts if the offset changes between calls.
+            ...(clockOffsetFromEnv ? { clockOffset: clockOffsetFromEnv } : {}),
           },
         )
       } catch (error: any) {

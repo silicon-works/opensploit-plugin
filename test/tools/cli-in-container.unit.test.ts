@@ -379,3 +379,237 @@ describe("execute() — registry & pre-container validation", () => {
     expect(r.error).toContain("multiple targets")
   })
 })
+
+// `env` arg passthrough. Tool-process env vars must be declared in the
+// tool's `allowed_env`; container knobs (FAKETIME, FAKETIME_DONT_FAKE_MONOTONIC)
+// are recognized for hoisting only. Accepted-env tests use `image: ""` so
+// they exit at the missing-image bailout — proves the env layer didn't
+// reject first. Refused-env tests short-circuit before any container call.
+
+describe("execute() — env arg passthrough", () => {
+  function writeMyToolEnv(extra: Record<string, unknown> = {}): void {
+    writeRegistry({
+      mytool: {
+        kind: "cli",
+        image: "",
+        binary: "mytool",
+        ...extra,
+      },
+    })
+  }
+
+  test("KRB5CCNAME accepted when declared in tool.yaml allowed_env", async () => {
+    writeMyToolEnv({ allowed_env: ["KRB5CCNAME"] })
+    const t = createCliInContainerTool()
+    const ctx = makeContext()
+    const r = JSON.parse(
+      (await t.execute(
+        {
+          tool: "mytool",
+          command: "-ns 10.10.10.5 -d corp.local",
+          env: '{"KRB5CCNAME":"/session/output/admin.ccache"}',
+        },
+        ctx,
+      )) as string,
+    )
+    expect(r.error).toContain("'image' field")
+    expect(r.rejected_shape).toBeUndefined()
+  })
+
+  test("KRB5CCNAME refused when NOT declared in tool.yaml (no global allowlist)", async () => {
+    writeMyToolEnv()
+    const t = createCliInContainerTool()
+    const ctx = makeContext()
+    const r = JSON.parse(
+      (await t.execute(
+        {
+          tool: "mytool",
+          command: "-ns 10.10.10.5 -d corp.local",
+          env: '{"KRB5CCNAME":"/session/output/admin.ccache"}',
+        },
+        ctx,
+      )) as string,
+    )
+    expect(r.status).toBe("error")
+    expect(r.rejected_shape).toBe("env_not_allowed")
+    expect(r.rejected_key).toBe("KRB5CCNAME")
+  })
+
+  test("FAKETIME (container knob) accepted always, hoisted to clockOffset", async () => {
+    writeMyToolEnv()
+    const t = createCliInContainerTool()
+    const ctx = makeContext()
+    const r = JSON.parse(
+      (await t.execute(
+        {
+          tool: "mytool",
+          command: "-ns 10.10.10.5",
+          env: '{"FAKETIME":"+5h"}',
+        },
+        ctx,
+      )) as string,
+    )
+    expect(r.error).toContain("'image' field")
+    expect(r.rejected_shape).toBeUndefined()
+  })
+
+  test("LD_PRELOAD (NOT allowlisted) is refused", async () => {
+    writeMyToolEnv()
+    const t = createCliInContainerTool()
+    const ctx = makeContext()
+    const r = JSON.parse(
+      (await t.execute(
+        {
+          tool: "mytool",
+          command: "-ns 10.10.10.5",
+          env: '{"LD_PRELOAD":"/tmp/evil.so"}',
+        },
+        ctx,
+      )) as string,
+    )
+    expect(r.status).toBe("error")
+    expect(r.rejected_shape).toBe("env_not_allowed")
+    expect(r.rejected_key).toBe("LD_PRELOAD")
+  })
+
+  test("PATH (NOT allowlisted) is refused", async () => {
+    writeMyToolEnv()
+    const t = createCliInContainerTool()
+    const ctx = makeContext()
+    const r = JSON.parse(
+      (await t.execute(
+        {
+          tool: "mytool",
+          command: "-ns 10.10.10.5",
+          env: '{"PATH":"/tmp:/usr/bin"}',
+        },
+        ctx,
+      )) as string,
+    )
+    expect(r.status).toBe("error")
+    expect(r.rejected_shape).toBe("env_not_allowed")
+    expect(r.rejected_key).toBe("PATH")
+  })
+
+  test("HTTP_PROXY (NOT allowlisted) is refused — exfil channel blocked", async () => {
+    writeMyToolEnv()
+    const t = createCliInContainerTool()
+    const ctx = makeContext()
+    const r = JSON.parse(
+      (await t.execute(
+        {
+          tool: "mytool",
+          command: "-ns 10.10.10.5",
+          env: '{"HTTP_PROXY":"http://attacker.evil:8080"}',
+        },
+        ctx,
+      )) as string,
+    )
+    expect(r.status).toBe("error")
+    expect(r.rejected_shape).toBe("env_not_allowed")
+  })
+
+  test("tool.yaml allowed_env permits per-tool vars", async () => {
+    writeMyToolEnv({ allowed_env: ["MSSQL_HOST", "MSSQL_DATABASE"] })
+    const t = createCliInContainerTool()
+    const ctx = makeContext()
+    const r = JSON.parse(
+      (await t.execute(
+        {
+          tool: "mytool",
+          command: "-ns 10.10.10.5",
+          env: '{"MSSQL_HOST":"db.corp.local"}',
+        },
+        ctx,
+      )) as string,
+    )
+    expect(r.error).toContain("'image' field")
+    expect(r.rejected_shape).toBeUndefined()
+  })
+
+  test("tool.yaml allowed_env does NOT widen for vars OUTSIDE its extension", async () => {
+    writeMyToolEnv({ allowed_env: ["MSSQL_HOST"] })
+    const t = createCliInContainerTool()
+    const ctx = makeContext()
+    const r = JSON.parse(
+      (await t.execute(
+        {
+          tool: "mytool",
+          command: "-ns 10.10.10.5",
+          env: '{"LD_PRELOAD":"/tmp/evil.so"}',
+        },
+        ctx,
+      )) as string,
+    )
+    expect(r.status).toBe("error")
+    expect(r.rejected_shape).toBe("env_not_allowed")
+  })
+
+  test("invalid JSON in env arg is rejected with clear error", async () => {
+    writeMyToolEnv()
+    const t = createCliInContainerTool()
+    const ctx = makeContext()
+    const r = JSON.parse(
+      (await t.execute(
+        {
+          tool: "mytool",
+          command: "-ns 10.10.10.5",
+          env: "{not valid json",
+        },
+        ctx,
+      )) as string,
+    )
+    expect(r.status).toBe("error")
+    expect(r.rejected_shape).toBe("env_invalid_json")
+  })
+
+  test("env as JSON array is rejected (must be object)", async () => {
+    writeMyToolEnv()
+    const t = createCliInContainerTool()
+    const ctx = makeContext()
+    const r = JSON.parse(
+      (await t.execute(
+        {
+          tool: "mytool",
+          command: "-ns 10.10.10.5",
+          env: '["KRB5CCNAME","/some/path"]',
+        },
+        ctx,
+      )) as string,
+    )
+    expect(r.status).toBe("error")
+    expect(r.rejected_shape).toBe("env_not_object")
+  })
+
+  test("env value that's not a string is rejected", async () => {
+    writeMyToolEnv({ allowed_env: ["KRB5CCNAME"] })
+    const t = createCliInContainerTool()
+    const ctx = makeContext()
+    const r = JSON.parse(
+      (await t.execute(
+        {
+          tool: "mytool",
+          command: "-ns 10.10.10.5",
+          env: '{"KRB5CCNAME":123}',
+        },
+        ctx,
+      )) as string,
+    )
+    expect(r.status).toBe("error")
+    expect(r.rejected_shape).toBe("env_value_not_string")
+  })
+
+  test("empty env arg is treated as no env (passes through)", async () => {
+    writeMyToolEnv()
+    const t = createCliInContainerTool()
+    const ctx = makeContext()
+    const r = JSON.parse(
+      (await t.execute(
+        { tool: "mytool", command: "-ns 10.10.10.5", env: "" },
+        ctx,
+      )) as string,
+    )
+    expect(r.error).toContain("'image' field")
+    expect(r.rejected_shape).toBeUndefined()
+  })
+})
