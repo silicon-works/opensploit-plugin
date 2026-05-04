@@ -158,12 +158,11 @@ describe("cli_in_container — MCP integration", () => {
     expect(r.exit_code).toBe(0)
     expect(r.tool).toBe("curl")
     expect(r.exact_command).toBe("curl --version")
-    expect(r.target).toBeNull()
     expect(r.stdout).toContain("curl")
     expect(r.stdout.length).toBeGreaterThan(50)
   }, 60000)
 
-  test("curl fetch extracts target and reports DNS failure cleanly", async () => {
+  test("curl fetch reports DNS failure cleanly", async () => {
     if (!dockerReady || !imageHasRunCli) return
     const t = createCliInContainerTool()
     const ctx = makeContext()
@@ -177,7 +176,6 @@ describe("cli_in_container — MCP integration", () => {
     const r = JSON.parse(result)
     expect(r.status).toBe("non_zero_exit")
     expect(r.exit_code).toBe(6)
-    expect(r.target).toBe("nonexistent-host.invalid.localdomain")
     expect(r.stderr).toContain("Could not resolve host")
   }, 60000)
 

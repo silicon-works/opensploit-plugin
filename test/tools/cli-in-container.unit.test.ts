@@ -1,11 +1,9 @@
 /**
  * Pure-unit tests for cli_in_container — no Docker required.
  *
- * Covers:
- *   - Helper functions: commandUsesFlag, resolveTimeouts, parseRunCliResult
- *   - Pre-container-call paths in execute(): registry validation,
- *     kind:mcp dispatch, missing image, missing binary, multi-target
- *     rejection, reject_flags gate, target_extraction warnings
+ * Covers helper functions (resolveTimeouts, parseRunCliResult) and the
+ * pre-container-call paths in execute() (registry validation, kind:mcp
+ * dispatch, missing image, missing binary, env arg validation).
  *
  * Integration tests that require Docker + a built image live in
  * cli-in-container.test.ts and skip when the prereqs are missing.
@@ -14,7 +12,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import {
   createCliInContainerTool,
-  commandUsesFlag,
   resolveTimeouts,
   parseRunCliResult,
 } from "../../src/tools/cli-in-container"
@@ -66,51 +63,6 @@ function makeContext(overrides: Partial<ToolContext> = {}): ToolContext {
     ...overrides,
   } as unknown as ToolContext
 }
-
-// ─────────────────────────────────────────────────────────────────────────
-// commandUsesFlag — exhaustive
-// ─────────────────────────────────────────────────────────────────────────
-describe("commandUsesFlag", () => {
-  test("space-separated short flag", () => {
-    expect(commandUsesFlag(["-r", "file.txt"], "-r")).toBe(true)
-  })
-
-  test("space-separated long flag", () => {
-    expect(commandUsesFlag(["--load-cookies", "file.txt"], "--load-cookies")).toBe(true)
-  })
-
-  test("concatenated two-char short flag", () => {
-    // sqlmap accepts -rfile.txt — must not slip past reject_flags
-    expect(commandUsesFlag(["-rfile.txt"], "-r")).toBe(true)
-  })
-
-  test("long flag with =value form", () => {
-    expect(
-      commandUsesFlag(["--load-cookies=file.txt"], "--load-cookies"),
-    ).toBe(true)
-  })
-
-  test("does NOT match unrelated short flag (different letter)", () => {
-    expect(commandUsesFlag(["-l", "file.txt"], "-r")).toBe(false)
-  })
-
-  test("does NOT match prefix of long flag without =", () => {
-    expect(
-      commandUsesFlag(["--load-cookies-other", "x"], "--load-cookies"),
-    ).toBe(false)
-  })
-
-  test("does NOT match three-char short flag concatenation (-rf would not match -rf as a single grouped flag)", () => {
-    // Multi-char short flags like "-rf" aren't treated as concatenation —
-    // helper only checks two-char shorts, conservative by design.
-    expect(commandUsesFlag(["-rf", "file.txt"], "-rf")).toBe(true) // exact
-    expect(commandUsesFlag(["-rfile"], "-rf")).toBe(false) // not two-char short
-  })
-
-  test("empty tokens => no match", () => {
-    expect(commandUsesFlag([], "-r")).toBe(false)
-  })
-})
 
 // ─────────────────────────────────────────────────────────────────────────
 // resolveTimeouts — backwards compat + defaults
@@ -307,77 +259,6 @@ describe("execute() — registry & pre-container validation", () => {
     expect(r.error).toContain("multi-sub-binary")
   })
 
-  test("reject_flags fires before container call (sqlmap -r exact)", async () => {
-    writeRegistry({
-      sqlmap: {
-        kind: "cli",
-        image: "sqlmap:latest",
-        binary: "sqlmap",
-        reject_flags: ["-r", "-l", "-m", "-g"],
-        reject_flags_reason: "loads targets from external sources",
-      },
-    })
-    const t = createCliInContainerTool()
-    const ctx = makeContext()
-    const r = JSON.parse(
-      (await t.execute(
-        { tool: "sqlmap", command: "-r request.txt --batch" },
-        ctx,
-      )) as string,
-    )
-    expect(r.status).toBe("error")
-    expect(r.rejected_flag).toBe("-r")
-    expect(r.error).toContain("loads targets from external sources")
-  })
-
-  test("reject_flags catches concatenated form (-rrequest.txt)", async () => {
-    writeRegistry({
-      sqlmap: {
-        kind: "cli",
-        image: "sqlmap:latest",
-        binary: "sqlmap",
-        reject_flags: ["-r"],
-      },
-    })
-    const t = createCliInContainerTool()
-    const ctx = makeContext()
-    const r = JSON.parse(
-      (await t.execute(
-        { tool: "sqlmap", command: "-rrequest.txt --batch" },
-        ctx,
-      )) as string,
-    )
-    expect(r.status).toBe("error")
-    expect(r.rejected_flag).toBe("-r")
-  })
-
-  test("multi-target rejected before container call", async () => {
-    writeRegistry({
-      curl: {
-        kind: "cli",
-        image: "curl:latest",
-        binary: "curl",
-        target_extraction: [
-          {
-            rule: "positional_match",
-            pattern: "^(https?)://([^/]+)",
-            group: 2,
-          },
-        ],
-      },
-    })
-    const t = createCliInContainerTool()
-    const ctx = makeContext()
-    const r = JSON.parse(
-      (await t.execute(
-        { tool: "curl", command: "http://10.0.0.1/a http://10.0.0.2/b" },
-        ctx,
-      )) as string,
-    )
-    expect(r.status).toBe("error")
-    expect(r.multi_target_detected).toBe(true)
-    expect(r.error).toContain("multiple targets")
-  })
 })
 
 // `env` arg passthrough. Tool-process env vars must be declared in the

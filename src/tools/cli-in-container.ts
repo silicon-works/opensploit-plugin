@@ -1,21 +1,16 @@
 /**
- * cli_in_container — thin wrapper that runs a kind:cli registry tool's binary
- * inside its persistent MCP-managed Docker container.
+ * `cli_in_container` — invoke a kind:cli registry tool's binary inside its
+ * persistent MCP-managed Docker container.
  *
- * Architecture (Feature 35, post-rewrite):
- *   - tool_runner sub-agent invokes this tool with {tool, command, binary?}
- *   - The plugin handles target extraction / scope validation / reject_flags
- *     (since those need access to in-process state the MCP server can't see)
- *   - Then forwards `{binary, args, stdin_data?}` to the tool's MCP container
- *     via ContainerManager.callTool's "run_cli" generic method
- *   - The container is persistent (image pull amortizes; one-shot pull cost
- *     gone); heartbeat-driven idle timeout + hard-cap wall-clock both apply
- *   - Raw stdout/stderr/exit_code returned to tool_runner for parsing
+ * Tokenizes the `command` string into argv and forwards
+ * `{binary, args, env?, stdin_data?}` to the container via the container
+ * manager's generic `run_cli` method. Returns the raw
+ * `{stdout, stderr, exit_code, duration_ms}` for the agent to parse.
  *
- * Why we kept this primitive (vs collapsing into mcp_tool):
- *   The kind:cli "raw argv, no schema" gate is the hallucination prevention
- *   win from Feature 35. mcp_tool is for kind:mcp (curated per-tool methods).
- *   Both go through the same container transport — that part was the bug.
+ * Containers are persistent — the image pull amortizes across calls — and
+ * both a heartbeat-driven idle timeout and a hard wall-clock cap apply.
+ * `mcp_tool` covers the kind:mcp side of the registry (curated per-tool
+ * methods with typed schemas) and shares the same container transport.
  */
 
 import { tool, type ToolContext } from "@opencode-ai/plugin"
@@ -24,13 +19,7 @@ import { getRegistry } from "./mcp-tool"
 import { getRootSession } from "../session/hierarchy"
 import * as SessionDirectory from "../session/directory"
 import { ContainerManager } from "../container/manager"
-import {
-  extractTarget,
-  tokenize,
-  DEFAULT_VALUE_FLAGS,
-  type TargetExtractionRule,
-} from "../util/target-extraction"
-import { TargetValidation } from "../util/target-validation"
+import { tokenize } from "../util/shell-tokenize"
 
 const log = createLog("tool.cli-in-container")
 
@@ -54,31 +43,6 @@ const DEFAULT_IDLE_TIMEOUT_MS = 600_000
  * scan we run. Per-tool yaml may set this longer (hashcat) or shorter (curl).
  */
 const DEFAULT_MAX_RUNTIME_MS = 86_400_000
-
-/**
- * Does the tokenized command use this flag in any of its standard forms?
- *
- *   space-separated:   ["-r", "file.txt"]            → matches -r
- *   short concatenated: ["-rfile.txt"]                → matches -r (only for
- *                        two-char short flags like -r/-l/-m/-g)
- *   long with =value:   ["--load-cookies=file.txt"]   → matches --load-cookies
- *
- * tokens.includes(flag) catches only the first form, so sqlmap's
- * `-rfile.txt` would slip past the reject_flags gate. This helper closes
- * that gap.
- *
- * Exported for unit tests; exhaustive coverage in cli-in-container.test.ts.
- */
-export function commandUsesFlag(tokens: string[], flag: string): boolean {
-  const isShort = flag.length === 2 && flag[0] === "-" && flag[1] !== "-"
-  const isLong = flag.startsWith("--") && flag.length > 2
-  for (const token of tokens) {
-    if (token === flag) return true
-    if (isShort && token.length > 2 && token.startsWith(flag)) return true
-    if (isLong && token.startsWith(flag + "=")) return true
-  }
-  return false
-}
 
 /**
  * Extract idle/hard-cap milliseconds from a tool.yaml entry, with backwards
@@ -176,11 +140,7 @@ Usage pattern (from the pentest/tool-runner sub-agent):
      one image), the registry entry omits top-level binary; pass the chosen
      sub-binary from the picked usage_pattern binary field:
        cli_in_container({tool: "impacket", binary: "impacket-secretsdump", command: "<args>"})
-  4. Receive structured result {exit_code, stdout, stderr, exact_command, target}
-
-Target extraction happens via the tool's target_extraction rules in tool.yaml,
-in the plugin (before docker spawns). The tool rejects multi-target commands.
-Scope validation fires via the tool.execute.before hook.
+  4. Receive structured result {exit_code, stdout, stderr, exact_command}
 
 The command string is the tool's arguments — do NOT include the binary name.
 For curl: command = "-sS -o /session/out https://example.com"
@@ -195,7 +155,7 @@ The tool mounts the session working directory at /session inside the container.
 Output files written to /session/... persist for follow-up tool calls.
 
 Returns JSON containing:
-  - tool, exact_command, target, exit_code, duration_ms, stdout, stderr,
+  - tool, exact_command, exit_code, duration_ms, stdout, stderr,
     session_dir, warnings[]
 
 Do NOT use this tool for kind:mcp registry entries — use mcp_tool for those.
@@ -262,8 +222,7 @@ export function createCliInContainerTool() {
         )
       }
 
-      // ── env arg validation ──────────────────────────────────
-      // Two categories:
+      // env arg validation. Two categories:
       //   - Container knobs (CONTAINER_KNOB_KEYS): hoisted to ContainerOptions,
       //     never passed to the tool subprocess. FAKETIME's value drives the
       //     container's libfaketime clock offset.
@@ -363,82 +322,6 @@ export function createCliInContainerTool() {
         )
       }
 
-      // ── Reject-flags early bailout ───────────────────────────
-      const rejectFlags = (toolDef.reject_flags ?? []) as string[]
-      if (rejectFlags.length > 0) {
-        const tokens = tokenize(commandStr)
-        const found = rejectFlags.find((f) => commandUsesFlag(tokens, f))
-        if (found) {
-          const reason =
-            (toolDef.reject_flags_reason as string | undefined) ??
-            `Flag "${found}" puts the target outside the command line, where scope validation cannot reach it.`
-          return JSON.stringify(
-            {
-              status: "error",
-              tool: toolName,
-              error: `Command uses rejected flag "${found}". ${reason} Extract the target into a regular -u/--url/-t value and retry.`,
-              rejected_flag: found,
-            },
-            null,
-            2,
-          )
-        }
-      }
-
-      // ── Target extraction ────────────────────────────────────
-      const extractionRules = (toolDef.target_extraction ?? []) as TargetExtractionRule[]
-      const yamlValueFlags = (toolDef.value_flags ?? []) as string[]
-      const effectiveValueFlags =
-        yamlValueFlags.length > 0
-          ? new Set<string>([...DEFAULT_VALUE_FLAGS, ...yamlValueFlags])
-          : DEFAULT_VALUE_FLAGS
-      const extraction =
-        extractionRules.length > 0
-          ? extractTarget(commandStr, extractionRules, { valueFlags: effectiveValueFlags })
-          : { target: null, multi_target_detected: false }
-
-      if (extraction.parse_error) {
-        warnings.push(
-          `target_extraction parse_error: ${extraction.parse_error} — check tool.yaml regex syntax.`,
-        )
-      }
-
-      if (extractionRules.length === 0) {
-        warnings.push(
-          `tool.yaml for "${toolName}" has no target_extraction rules — target scope cannot be verified.`,
-        )
-      }
-
-      if (extraction.multi_target_detected && !toolDef.allow_multi_target) {
-        return JSON.stringify(
-          {
-            status: "error",
-            tool: toolName,
-            error: `Command contains multiple targets. Split into separate invocations — one target per call.`,
-            extracted_target: extraction.target,
-            multi_target_detected: true,
-          },
-          null,
-          2,
-        )
-      }
-
-      // ── Target scope validation ──────────────────────────────
-      if (extraction.target) {
-        const info = TargetValidation.classifyTarget(extraction.target)
-        log.info("target classified", {
-          tool: toolName,
-          target: extraction.target,
-          type: info.type,
-          isExternal: info.isExternal,
-        })
-        if (info.isExternal) {
-          warnings.push(
-            `EXTERNAL TARGET: ${extraction.target} (${info.type}). Confirm authorization.`,
-          )
-        }
-      }
-
       // ── Session directory ────────────────────────────────────
       const rootSessionId = getRootSession(ctx.sessionID)
       if (!SessionDirectory.exists(rootSessionId)) {
@@ -460,7 +343,6 @@ export function createCliInContainerTool() {
         binary,
         idle_ms: idleMs,
         max_runtime_ms: maxRuntimeMs,
-        target: extraction.target,
       })
 
       let mcpResult: unknown
@@ -498,7 +380,6 @@ export function createCliInContainerTool() {
             status: isTimeout ? "timeout" : "error",
             tool: toolName,
             exact_command: exactCommand,
-            target: extraction.target,
             duration_ms: duration,
             error: msg,
             warnings,
@@ -520,7 +401,6 @@ export function createCliInContainerTool() {
             status: isTimeout ? "timeout" : "error",
             tool: toolName,
             exact_command: exactCommand,
-            target: extraction.target,
             duration_ms: duration,
             error: parsed.error,
             warnings,
@@ -536,8 +416,6 @@ export function createCliInContainerTool() {
           status: exitCode === 0 ? "success" : "non_zero_exit",
           tool: toolName,
           exact_command: exactCommand,
-          target: extraction.target,
-          multi_target_detected: extraction.multi_target_detected,
           exit_code: exitCode,
           duration_ms: duration,
           stdout: parsed.stdout ?? "",
