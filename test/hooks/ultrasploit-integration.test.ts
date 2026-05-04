@@ -2,18 +2,20 @@
  * Integration test: full ultrasploit activation chain.
  *
  * Tests the end-to-end flow as OpenCode would invoke it:
- *   user types "ultrasploit" in chat → chat.message hook strips keyword + enables auto-approve
+ *   user types "ultrasploit" in chat → chat.message hook enables auto-approve
+ *   → messages.transform strips the keyword from LLM-bound messages (UI keeps original)
  *   → permission.ask hook auto-approves all subsequent requests.
  *
- * Unlike the unit tests (chat-message.test.ts, permission.test.ts) which test
- * each hook in isolation, these tests verify the hooks cooperate through
- * shared ultrasploit state.
+ * Unlike the unit tests (chat-message.test.ts, permission.test.ts,
+ * chat-messages-transform.test.ts) which test each hook in isolation,
+ * these tests verify the hooks cooperate through shared ultrasploit state.
  */
 import { describe, test, expect, afterEach } from "bun:test"
 import { existsSync } from "fs"
 import { homedir } from "os"
 import { join } from "path"
 import { chatMessageHook } from "../../src/hooks/chat-message"
+import { chatMessagesTransformHook } from "../../src/hooks/chat-messages-transform"
 import { permissionHook } from "../../src/hooks/permission"
 import {
   setUltrasploit,
@@ -39,8 +41,7 @@ const baseInput = {
 // =============================================================================
 
 describe("full activation chain", () => {
-  test("chat message with keyword activates ultrasploit, strips keyword, and permission hook auto-approves", async () => {
-    // Start with ultrasploit disabled
+  test("chat message with keyword activates ultrasploit; UI text preserved; LLM transform strips; permission hook auto-approves", async () => {
     expect(isUltrasploitEnabled()).toBe(false)
 
     // User types "ultrasploit scan target"
@@ -50,14 +51,30 @@ describe("full activation chain", () => {
     }
     await chatMessageHook(baseInput, chatOutput)
 
-    // Keyword stripped from parts
-    expect(chatOutput.parts[0].text).toBe("scan target")
-    expect(chatOutput.parts[0].text).not.toContain("ultrasploit")
-
-    // Ultrasploit is now enabled
+    // After chat.message hook: the text is UNCHANGED (user sees their original
+    // word in the UI). Only the activation flag flipped.
+    expect(chatOutput.parts[0].text).toBe("ultrasploit scan target")
     expect(isUltrasploitEnabled()).toBe(true)
 
-    // Permission hook auto-approves
+    // Now simulate the LLM-bound transform pass — opencode calls this right
+    // before sending messages to the model. Mutates a transient copy.
+    const llmMessages = {
+      messages: [
+        {
+          info: { role: "user" as const },
+          parts: chatOutput.parts.map((p) => ({ ...p })),
+        },
+      ],
+    }
+    await chatMessagesTransformHook({}, llmMessages)
+    // LLM sees the cleaned version
+    expect(llmMessages.messages[0].parts[0].text).toBe("scan target")
+    // UI parts (chatOutput) still pristine
+    expect(chatOutput.parts[0].text).toBe("ultrasploit scan target")
+
+    // Permission hook auto-approves (still inactive on opencode's side, but
+    // the hook itself is correct — see ultrasploit-auto-approve for the
+    // bus-event path that actually runs end-to-end).
     const permOutput = { status: "ask" as "ask" | "deny" | "allow" }
     await permissionHook(
       { permission: "bash", pattern: "nmap -sV 10.10.10.1" },
@@ -101,7 +118,7 @@ describe("deactivation via toggle", () => {
 // =============================================================================
 
 describe("keyword persistence across messages", () => {
-  test("ultrasploit persists across messages, keyword always stripped", async () => {
+  test("ultrasploit persists across messages; UI text untouched (LLM strip happens elsewhere)", async () => {
     // First message activates ultrasploit
     const chatOutput1 = {
       message: {},
@@ -110,9 +127,10 @@ describe("keyword persistence across messages", () => {
     await chatMessageHook(baseInput, chatOutput1)
 
     expect(isUltrasploitEnabled()).toBe(true)
-    expect(chatOutput1.parts[0].text).toBe("enumerate services")
+    // UI text preserved verbatim
+    expect(chatOutput1.parts[0].text).toBe("ultrasploit enumerate services")
 
-    // Second message also contains "ultrasploit" — still enabled, keyword still stripped
+    // Second message also contains "ultrasploit" — still enabled, text still preserved
     const chatOutput2 = {
       message: {},
       parts: [{ type: "text", text: "ultrasploit try sql injection" }],
@@ -120,7 +138,7 @@ describe("keyword persistence across messages", () => {
     await chatMessageHook(baseInput, chatOutput2)
 
     expect(isUltrasploitEnabled()).toBe(true)
-    expect(chatOutput2.parts[0].text).toBe("try sql injection")
+    expect(chatOutput2.parts[0].text).toBe("ultrasploit try sql injection")
 
     // Third message WITHOUT keyword — ultrasploit still enabled (persists)
     const chatOutput3 = {
@@ -131,6 +149,22 @@ describe("keyword persistence across messages", () => {
 
     expect(isUltrasploitEnabled()).toBe(true)
     expect(chatOutput3.parts[0].text).toBe(
+      "check for privilege escalation vectors",
+    )
+
+    // Now run the LLM-side transform — strip applies only to user msgs
+    // that contain the keyword.
+    const llmBundle = {
+      messages: [
+        { info: { role: "user" as const }, parts: [{ ...chatOutput1.parts[0] }] },
+        { info: { role: "user" as const }, parts: [{ ...chatOutput2.parts[0] }] },
+        { info: { role: "user" as const }, parts: [{ ...chatOutput3.parts[0] }] },
+      ],
+    }
+    await chatMessagesTransformHook({}, llmBundle)
+    expect(llmBundle.messages[0].parts[0].text).toBe("enumerate services")
+    expect(llmBundle.messages[1].parts[0].text).toBe("try sql injection")
+    expect(llmBundle.messages[2].parts[0].text).toBe(
       "check for privilege escalation vectors",
     )
   })
@@ -173,7 +207,7 @@ describe("flag file persistence (cross-process)", () => {
 })
 
 describe("multiple parts with keyword", () => {
-  test("only the part containing the keyword gets modified", async () => {
+  test("UI parts preserved; LLM transform strips only the part containing the keyword", async () => {
     const chatOutput = {
       message: {},
       parts: [
@@ -183,11 +217,22 @@ describe("multiple parts with keyword", () => {
     }
     await chatMessageHook(baseInput, chatOutput)
 
-    // First part unchanged
+    // Both UI parts unchanged after chat.message hook
     expect(chatOutput.parts[0].text).toBe("first part without keyword")
+    expect(chatOutput.parts[1].text).toBe("ultrasploit scan the network")
 
-    // Second part has keyword stripped
-    expect(chatOutput.parts[1].text).toBe("scan the network")
+    // Now LLM-side transform — only the second part gets cleaned
+    const llmBundle = {
+      messages: [
+        {
+          info: { role: "user" as const },
+          parts: chatOutput.parts.map((p) => ({ ...p })),
+        },
+      ],
+    }
+    await chatMessagesTransformHook({}, llmBundle)
+    expect(llmBundle.messages[0].parts[0].text).toBe("first part without keyword")
+    expect(llmBundle.messages[0].parts[1].text).toBe("scan the network")
 
     // Auto-approve is enabled
     expect(isUltrasploitEnabled()).toBe(true)

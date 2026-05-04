@@ -1,8 +1,10 @@
 /**
- * permission.ask hook
+ * permission.ask hook.
  *
- * Auto-approves all permission requests when ultrasploit mode is enabled.
- * This bypasses the interactive permission prompt for fast iteration.
+ * Currently inactive: opencode doesn't trigger this hook, so the live
+ * ultrasploit auto-approve runs through the `event` hook (see
+ * ultrasploit-auto-approve.ts). Kept registered so it engages automatically
+ * if upstream ever wires plugin.trigger for permission.ask.
  */
 
 import { isUltrasploitEnabled } from "./ultrasploit.js"

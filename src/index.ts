@@ -14,6 +14,8 @@ import { permissionHook } from "./hooks/permission.js"
 import { compactionHook } from "./hooks/compaction.js"
 import { eventHook } from "./hooks/event.js"
 import { chatMessageHook } from "./hooks/chat-message.js"
+import { chatMessagesTransformHook } from "./hooks/chat-messages-transform.js"
+import { tryAutoApproveOnEvent } from "./hooks/ultrasploit-auto-approve.js"
 
 /**
  * OpenSploit - Autonomous penetration testing plugin for OpenCode.
@@ -24,7 +26,12 @@ import { chatMessageHook } from "./hooks/chat-message.js"
  */
 const OpenSploitPlugin: Plugin = async (ctx, options) => {
   const shell = ctx.$
-  const serverUrl = ctx.serverUrl
+  const client = ctx.client
+
+  const eventHookWithUltrasploit = async (input: { event: any }) => {
+    await tryAutoApproveOnEvent(input?.event, client as any)
+    await eventHook(input)
+  }
 
   return {
     config: async (config: Config) => {
@@ -52,11 +59,14 @@ const OpenSploitPlugin: Plugin = async (ctx, options) => {
       save_pattern: createSavePatternTool(),
     },
 
-    event: eventHook,
+    event: eventHookWithUltrasploit,
 
     "chat.message": chatMessageHook,
 
-    "experimental.chat.system.transform": systemTransformHook,
+    "experimental.chat.system.transform": (input: { sessionID?: string; model: any }, output: { system: string[] }) =>
+      systemTransformHook(input, output, client as any),
+
+    "experimental.chat.messages.transform": chatMessagesTransformHook,
 
     "tool.execute.before": toolBeforeHook,
 
@@ -65,8 +75,7 @@ const OpenSploitPlugin: Plugin = async (ctx, options) => {
 
     "permission.ask": permissionHook,
 
-    "experimental.session.compacting": (input: { sessionID: string }, output: { context: string[]; prompt?: string }) =>
-      compactionHook(input, output, serverUrl),
+    "experimental.session.compacting": compactionHook,
   }
 }
 

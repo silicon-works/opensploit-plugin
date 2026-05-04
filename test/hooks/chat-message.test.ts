@@ -26,15 +26,17 @@ describe("hook.chat-message", () => {
     expect(isUltrasploitEnabled()).toBe(true)
   })
 
-  test("strips keyword from message text", async () => {
+  test("preserves keyword in user-visible message text", async () => {
+    // Apr 2026: chat.message hook no longer strips. The strip moved to
+    // experimental.chat.messages.transform so the user keeps seeing the word
+    // they typed. See chat-messages-transform.ts for the LLM-side strip.
     const output = {
       message: {},
       parts: [{ type: "text", text: "ultrasploit scan 10.10.10.1" }],
     }
     await chatMessageHook(baseInput, output)
 
-    expect(output.parts[0].text).toBe("scan 10.10.10.1")
-    expect(output.parts[0].text).not.toContain("ultrasploit")
+    expect(output.parts[0].text).toBe("ultrasploit scan 10.10.10.1")
   })
 
   test("case insensitive detection", async () => {
@@ -45,7 +47,8 @@ describe("hook.chat-message", () => {
     await chatMessageHook(baseInput, output)
 
     expect(isUltrasploitEnabled()).toBe(true)
-    expect(output.parts[0].text).toBe("pentest target.htb")
+    // Text preserved, only flag toggled
+    expect(output.parts[0].text).toBe("ULTRASPLOIT pentest target.htb")
   })
 
   test("does not modify message without keyword", async () => {
@@ -59,17 +62,18 @@ describe("hook.chat-message", () => {
     expect(output.parts[0].text).toBe("scan 10.10.10.1 for open ports")
   })
 
-  test("collapses extra whitespace after stripping", async () => {
+  test("preserves text untouched when keyword appears mid-sentence", async () => {
     const output = {
       message: {},
       parts: [{ type: "text", text: "please ultrasploit scan the target" }],
     }
     await chatMessageHook(baseInput, output)
 
-    expect(output.parts[0].text).toBe("please scan the target")
+    expect(output.parts[0].text).toBe("please ultrasploit scan the target")
+    expect(isUltrasploitEnabled()).toBe(true)
   })
 
-  test("handles keyword as the entire message", async () => {
+  test("preserves text when keyword is the entire message", async () => {
     const output = {
       message: {},
       parts: [{ type: "text", text: "ultrasploit" }],
@@ -77,10 +81,10 @@ describe("hook.chat-message", () => {
     await chatMessageHook(baseInput, output)
 
     expect(isUltrasploitEnabled()).toBe(true)
-    expect(output.parts[0].text).toBe("")
+    expect(output.parts[0].text).toBe("ultrasploit")
   })
 
-  test("does not re-enable if already enabled", async () => {
+  test("does not re-enable if already enabled, text still preserved", async () => {
     setUltrasploit(true)
 
     const output = {
@@ -89,9 +93,8 @@ describe("hook.chat-message", () => {
     }
     await chatMessageHook(baseInput, output)
 
-    // Still enabled, keyword still stripped
     expect(isUltrasploitEnabled()).toBe(true)
-    expect(output.parts[0].text).toBe("again")
+    expect(output.parts[0].text).toBe("ultrasploit again")
   })
 
   test("ignores non-text parts", async () => {
@@ -106,5 +109,50 @@ describe("hook.chat-message", () => {
 
     expect(isUltrasploitEnabled()).toBe(false)
     expect(output.parts[1].text).toBe("check this file")
+  })
+
+  // ---------------------------------------------------------------------------
+  // Disable-by-keyword is intentionally NOT supported. Once enabled by
+  // keyword, the mode stays on until disabled via the `/ultrasploit` TUI
+  // toggle. Phrases like "stop ultrasploit" or "no ultrasploit" appearing
+  // in normal chat must NOT flip the mode off — too easy to trigger by
+  // accident with phrases like "ultrasploit, no questions please".
+  // ---------------------------------------------------------------------------
+  describe("keyword only enables, never disables", () => {
+    test("'stop ultrasploit' does NOT disable (only TUI toggle disables)", async () => {
+      setUltrasploit(true)
+      expect(isUltrasploitEnabled()).toBe(true)
+
+      const output = {
+        message: {},
+        parts: [{ type: "text", text: "stop ultrasploit please" }],
+      }
+      await chatMessageHook(baseInput, output)
+
+      // Mode stays on
+      expect(isUltrasploitEnabled()).toBe(true)
+    })
+
+    test("'ultrasploit, no questions please' does NOT disable", async () => {
+      const output = {
+        message: {},
+        parts: [{ type: "text", text: "ultrasploit, no questions please" }],
+      }
+      await chatMessageHook(baseInput, output)
+      expect(isUltrasploitEnabled()).toBe(true)
+    })
+
+    test("undefined-text parts don't crash the hook", async () => {
+      const output = {
+        message: {},
+        parts: [
+          { type: "text" }, // no text field
+          { type: "text", text: undefined as any },
+          { type: "text", text: "ultrasploit go" },
+        ],
+      }
+      await expect(chatMessageHook(baseInput, output)).resolves.toBeUndefined()
+      expect(isUltrasploitEnabled()).toBe(true)
+    })
   })
 })
