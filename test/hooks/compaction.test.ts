@@ -44,56 +44,27 @@ describe("hook.compaction", () => {
     expect(stateEntry).toContain("22")
   })
 
-  test("injects objective with strong anti-drift language", async () => {
-    SessionDirectory.create(ROOT)
-    await saveEngagementState(ROOT, {
-      objective: "get root on target.htb",
-      target: { ip: "10.10.10.1" },
-    })
-
-    const output = { context: [] as string[], prompt: undefined }
-    await compactionHook({ sessionID: ROOT }, output)
-
-    const objectiveEntry = output.context.find(c => c.includes("OBJECTIVE"))
-    expect(objectiveEntry).toBeDefined()
-    expect(objectiveEntry).toContain("CRITICAL")
-    expect(objectiveEntry).toContain("MUST PRESERVE VERBATIM")
-    expect(objectiveEntry).toContain("get root on target.htb")
-    expect(objectiveEntry).toContain("MUST NOT deviate")
-  })
-
-  test("injects current phase", async () => {
-    SessionDirectory.create(ROOT)
-    await saveEngagementState(ROOT, {
-      currentPhase: "enumeration",
-      target: { ip: "10.10.10.1" },
-    })
-
-    const output = { context: [] as string[], prompt: undefined }
-    await compactionHook({ sessionID: ROOT }, output)
-
-    const phaseEntry = output.context.find(c => c.includes("CURRENT PHASE"))
-    expect(phaseEntry).toBeDefined()
-    expect(phaseEntry).toContain("enumeration")
-  })
-
-  test("objective + phase + state all injected together", async () => {
+  test("includes objective field inline within engagement state when present", async () => {
+    // The yaml's `objective` is engagement-wide context (one field of the
+    // formatted YAML), not a per-agent objective. Per-agent objectives live
+    // in the conversation/session.objective and are handled by the app side.
     SessionDirectory.create(ROOT)
     await saveEngagementState(ROOT, {
       objective: "get root on target.htb",
       currentPhase: "exploitation",
       target: { ip: "10.10.10.1", hostname: "target.htb" },
-      ports: [{ port: 80, protocol: "tcp", service: "http" }],
-      accessLevel: "user",
     })
 
     const output = { context: [] as string[], prompt: undefined }
     await compactionHook({ sessionID: ROOT }, output)
 
-    // Should have objective, phase, and state entries
-    expect(output.context.some(c => c.includes("OBJECTIVE"))).toBe(true)
-    expect(output.context.some(c => c.includes("CURRENT PHASE"))).toBe(true)
-    expect(output.context.some(c => c.includes("ENGAGEMENT STATE"))).toBe(true)
+    // The engagement state block contains the objective as a yaml field — but
+    // there is no separate "OBJECTIVE" or "CURRENT PHASE" header block.
+    const stateEntry = output.context.find(c => c.includes("ENGAGEMENT STATE"))
+    expect(stateEntry).toBeDefined()
+    expect(stateEntry).toContain("get root on target.htb")
+    expect(output.context.some(c => /^CRITICAL — OBJECTIVE/m.test(c))).toBe(false)
+    expect(output.context.some(c => /^CURRENT PHASE:/m.test(c))).toBe(false)
   })
 
   test("preserves existing context entries", async () => {
@@ -117,20 +88,17 @@ describe("hook.compaction", () => {
     expect(output.prompt).toBe("custom prompt")
   })
 
-  test("handles serverUrl for todo fetching gracefully when unavailable", async () => {
+  test("does not inject todos (handled by app side)", async () => {
+    // Todos are per-agent and injected app-side from the DB. The plugin
+    // doesn't touch todos.
     SessionDirectory.create(ROOT)
     await saveEngagementState(ROOT, {
-      objective: "test objective",
       target: { ip: "10.10.10.1" },
     })
 
-    // Pass a serverUrl that won't respond — should not crash
-    const fakeUrl = new URL("http://localhost:0")
     const output = { context: [] as string[], prompt: undefined }
-    await compactionHook({ sessionID: ROOT }, output, fakeUrl)
+    await compactionHook({ sessionID: ROOT }, output)
 
-    // Should still inject objective and state even if todos fail
-    expect(output.context.some(c => c.includes("OBJECTIVE"))).toBe(true)
-    expect(output.context.some(c => c.includes("ENGAGEMENT STATE"))).toBe(true)
+    expect(output.context.some(c => c.includes("TASK PROGRESS"))).toBe(false)
   })
 })
