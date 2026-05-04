@@ -52,7 +52,7 @@ afterEach(() => {
 // =============================================================================
 
 describe("system-transform errors", () => {
-  test("1: corrupted state.yaml (invalid YAML) — no crash, no garbage injected", async () => {
+  test("1: corrupted state.yaml (invalid YAML) — no crash, only session-dir injected", async () => {
     const sid = freshSession("corrupt-yaml")
     SessionDirectory.create(sid)
 
@@ -63,12 +63,17 @@ describe("system-transform errors", () => {
     const output = { system: ["existing prompt"] }
     await systemTransformHook({ sessionID: sid, model: {} }, output)
 
-    // Must not crash, and must not inject garbage
-    expect(output.system).toHaveLength(1)
+    // Apr 2026 change: session-dir block is always injected so the agent
+    // knows its workspace even when state is unreadable. Engagement state
+    // itself is NOT injected (corrupted parse fails fast).
+    expect(output.system).toHaveLength(2)
     expect(output.system[0]).toBe("existing prompt")
+    expect(output.system[1]).toContain("Session Working Directory")
+    // Must not inject garbage from the corrupted yaml
+    expect(output.system[1]).not.toContain("{{{{")
   })
 
-  test("2: session directory exists but state.yaml is missing — returns without injecting", async () => {
+  test("2: session directory exists but state.yaml is missing — injects only session-dir block", async () => {
     const sid = freshSession("no-state")
     SessionDirectory.create(sid)
     // Directory exists but no state.yaml written
@@ -76,8 +81,11 @@ describe("system-transform errors", () => {
     const output = { system: ["base prompt"] }
     await systemTransformHook({ sessionID: sid, model: {} }, output)
 
-    expect(output.system).toHaveLength(1)
+    // Apr 2026 change: session-dir block always injected; engagement state
+    // skipped (file missing).
+    expect(output.system).toHaveLength(2)
     expect(output.system[0]).toBe("base prompt")
+    expect(output.system[1]).toContain("Session Working Directory")
   })
 
   test("3: orphan session (getRootSession returns self) — handles gracefully", async () => {
@@ -87,9 +95,11 @@ describe("system-transform errors", () => {
     const output = { system: ["prompt"] }
     await systemTransformHook({ sessionID: sid, model: {} }, output)
 
-    // No state, no directory → nothing injected, no crash
-    expect(output.system).toHaveLength(1)
+    // Apr 2026 change: session-dir always injected — even orphan sessions
+    // get a workspace (computed path; dir is created lazily on first write).
+    expect(output.system).toHaveLength(2)
     expect(output.system[0]).toBe("prompt")
+    expect(output.system[1]).toContain("Session Working Directory")
   })
 
   test("4: sessionID is empty string — does not crash", async () => {

@@ -1,16 +1,16 @@
 /**
- * Event hook — trajectory recording
+ * Event hook — trajectory recording.
  *
- * Listens to bus events and writes trajectory.jsonl entries in real-time.
- * Produces the same JSONL format as the fat fork's batch export.
+ * Listens to bus events and appends entries to the engagement's
+ * trajectory.jsonl file in real time. The trajectory is the source data
+ * for downstream training/fine-tuning pipelines.
  *
  * Events handled:
- * - message.updated: Caches message-level info (model, tokens, cost, agent)
- * - message.part.updated: Maps parts to TrajectoryEntry and appends to JSONL
- * - session.created: Writes initial session.json metadata
- *
- * The event hook receives `{ event: Event }` where Event is from the SDK.
- * In the opensploit fork, parts include the custom "tvar" type.
+ *   - session.created: writes initial session.json metadata; if the new
+ *     session has a parentID, registers it in the hierarchy map so child
+ *     trajectory entries route to the root engagement file.
+ *   - message.updated: caches message-level info (model, tokens, cost, agent).
+ *   - message.part.updated: maps each text/tvar/tool part to a JSONL entry.
  */
 
 import { createLog } from "../util/log.js"
@@ -120,11 +120,9 @@ function handleSessionCreated(event: any): void {
   if (!sessionID) return
 
   // Sub-agent session — register the parent in the in-memory hierarchy so
-  // every subsequent getRootSession() call resolves to the engagement root.
-  // The fat fork populated this via Task tool integration; the plugin doesn't
-  // own Task, so we hook session.created (which exposes parentID) instead.
-  // Without this, trajectory recording fans out into one file per sub-agent
-  // session ID rather than merging into the root engagement's trajectory.
+  // subsequent getRootSession() calls resolve to the engagement root and
+  // sub-agent trajectory entries land in the root engagement's .jsonl
+  // rather than fanning out into one file per sub-session.
   if (session.parentID) {
     registerRootSession(sessionID, session.parentID)
     return // No session.json for sub-agents (only root writes it)
@@ -292,7 +290,7 @@ function handlePartUpdated(event: any): void {
     cost: msgInfo?.cost,
   }
 
-  // Strip undefined fields from base for cleaner JSON (match fat fork output)
+  // Strip undefined fields from the base entry for cleaner JSON output.
   if (!baseEntry.parentMessageID) delete baseEntry.parentMessageID
   if (!baseEntry.tokens) delete baseEntry.tokens
   if (baseEntry.cost === undefined) delete baseEntry.cost
@@ -389,7 +387,7 @@ function buildToolEntry(
 
 /**
  * Resolve a timestamp from a part or fall back to message creation time.
- * Returns ISO 8601 string to match fat fork format.
+ * Returns ISO 8601.
  */
 function resolveTimestamp(part: any, msgInfo: CachedMessageInfo | undefined): string {
   // Part-level time

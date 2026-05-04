@@ -1,27 +1,15 @@
 /**
- * Session Working Directory
+ * Session-scoped working directories under the OS temp location. Each root
+ * session (master) gets its own directory; spawned sub-agents share the
+ * root's directory so they all see the same engagement state and outputs.
  *
- * Manages session-scoped temporary directories for engagement documents,
- * findings, and artifacts. Uses OS temp location for automatic cleanup.
- *
- * Requirements:
- * - REQ-AGT-016: Session temp directory at /tmp/opensploit-session-{rootSessionID}/
- * - REQ-AGT-017: Cleanup when root session is deleted
- * - Sub-agents share the root session's temp directory
- *
- * Directory Structure (minimal — two pre-created subdirs):
- * /tmp/opensploit-session-{id}/
- * ├── state.yaml              # Engagement state (Feature 03)
- * ├── output/                 # Everything tools and the agent write
- * │                           # (scans, dumps, scripts, findings, …)
- * │                           # Tools that don't auto-create subdirs (nmap -oX,
- * │                           # impacket -outputfile) write at this top level.
- * │                           # Tools that auto-create (sqlmap --output-dir,
- * │                           # git-dumper) can write to subdirs under here.
- * └── wordlists/              # Downloaded wordlists (rockyou, seclists, …)
- *                             # Inputs to brute-forcers, kept separate from
- *                             # outputs so they aren't confused with engagement
- *                             # artifacts.
+ * Layout:
+ *   /tmp/opensploit-session-{rootSessionID}/
+ *     ├── state.yaml      engagement state (target, ports, creds, vulns, …)
+ *     ├── output/         everything tools and the agent write
+ *     └── wordlists/      downloaded wordlists for brute-forcers (kept
+ *                         separate from outputs so inputs aren't confused
+ *                         with engagement artifacts)
  */
 
 import { tmpdir } from "os"
@@ -45,21 +33,6 @@ const SESSION_DIR_PREFIX = "opensploit-session-"
  */
 export const PERMISSION_PATTERN = join(tmpdir(), `${SESSION_DIR_PREFIX}*`)
 export const PERMISSION_GLOB = join(tmpdir(), `${SESSION_DIR_PREFIX}*`, "**")
-
-/**
- * Initialize session directory auto-creation.
- * Creates working directory when a root (parent) session is created.
- * Sub-agents share the root session's directory.
- *
- * NOTE: In the plugin context, Bus/Session event subscriptions are not available.
- * Call create() explicitly when starting a session instead.
- */
-export function init(): void {
-  // TODO: In the fat fork, this subscribes to Bus/Session.Event.Created.
-  // In the plugin, session directory creation should be triggered explicitly
-  // by the caller (e.g., when a pentest session starts).
-  log.info("session_directory_init (plugin mode — call create() explicitly)")
-}
 
 /**
  * Create a temp directory for a session with standard structure.

@@ -144,4 +144,5 @@ describe("hook.tool-before", () => {
       expect(output.args.filePath).toContain(ROOT)
     })
   })
+
 })

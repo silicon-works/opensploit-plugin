@@ -63,9 +63,10 @@ describe("tools.mcp-tool", () => {
     })
     // Use a kind:mcp tool — kind:cli is short-circuited by mcp_tool before
     // the permission ask (it redirects the agent to cli_in_container instead).
-    // exploit-runner is kind:mcp so the permission path is reachable.
+    // metasploit is kind:mcp so the permission path is reachable. (exploit-runner
+    // was kind:mcp pre-Apr-2026; it's now kind:cli, so we use metasploit here.)
     const result = await mcpTool.execute(
-      { tool: "exploit-runner", method: "run_python", arguments: '{"script":"print(1)"}' },
+      { tool: "metasploit", method: "search_modules", arguments: '{"query":"smb"}' },
       denyCtx,
     )
     // Permission denied (registry hit) or not-found (registry unavailable in CI).

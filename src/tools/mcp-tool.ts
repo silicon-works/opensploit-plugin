@@ -1,9 +1,5 @@
 /**
  * mcp_tool — Invoke MCP security tools from the OpenSploit registry.
- *
- * Adapted from packages/opencode/src/tool/mcp-tool.ts in the fat fork.
- * Logic is identical. Only the tool registration wrapper and imports changed
- * for the plugin API.
  */
 import { tool, type ToolContext } from "@opencode-ai/plugin"
 import { Effect } from "effect"
@@ -20,8 +16,6 @@ import fs from "fs/promises"
 import yaml from "js-yaml"
 
 const log = createLog("tool.mcp")
-
-// --- Everything below is copied from the fat fork with minimal changes ---
 
 const TARGET_PARAM_NAMES = ["target", "host", "hostname", "url", "ip", "address", "target_host", "rhost", "rhosts"]
 

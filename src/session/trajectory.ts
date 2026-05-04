@@ -1,9 +1,7 @@
 /**
- * Trajectory Type Stub
- *
- * Minimal type definitions for the Trajectory namespace consumed by the pattern module.
- * Full implementation lives in the fat fork (packages/opencode/src/session/trajectory.ts).
- * This stub provides the types and a placeholder for fromSessionTree().
+ * Type stubs for the Trajectory namespace consumed by the pattern module.
+ * Provides the shapes plus a placeholder `fromSessionTree()` so the pattern
+ * code typechecks; the actual training-data writer lives elsewhere.
  */
 
 export type Phase = "reconnaissance" | "enumeration" | "exploitation" | "post_exploitation" | "reporting"

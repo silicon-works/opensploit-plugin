@@ -1284,11 +1284,12 @@ describe("ATTACK: Tool failure circuit breaker bypass and edge cases", () => {
     // Write state with failure count at exactly 3.
     // Use a kind:mcp tool — kind:cli is short-circuited before the circuit
     // breaker fires (mcp_tool redirects the agent to cli_in_container).
+    // metasploit is kind:mcp; exploit-runner became kind:cli in Apr 2026.
     const stateFile = join(SessionDirectory.get(sid), "state.yaml")
     const state = {
       toolFailures: [{
-        tool: "exploit-runner",
-        method: "run_python",
+        tool: "metasploit",
+        method: "search_modules",
         error: "Connection refused",
         count: 3,
         firstSeen: new Date().toISOString(),
@@ -1297,12 +1298,12 @@ describe("ATTACK: Tool failure circuit breaker bypass and edge cases", () => {
     }
     writeFileSync(stateFile, yaml.dump(state))
 
-    // exploit-runner must be in registry for the circuit breaker to be reached.
+    // metasploit must be in registry for the circuit breaker to be reached.
     // If not in registry (offline CI), it fails earlier with "not found".
     const result = await mcpTool.execute({
-      tool: "exploit-runner",
-      method: "run_python",
-      arguments: '{"script": "print(1)"}',
+      tool: "metasploit",
+      method: "search_modules",
+      arguments: '{"query": "smb"}',
     }, ctx)
 
     // If registered, expect SKIPPED. If not, "not found in registry".

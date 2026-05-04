@@ -1021,13 +1021,17 @@ describe("ATTACK: system-transform hook edge cases", () => {
     expect(output.system).toEqual(["original prompt"])
   })
 
-  test("hook does nothing when no state exists for session", async () => {
+  test("hook injects only the session-dir block when no state exists", async () => {
+    // Apr 2026 change: session-dir always injected so the agent knows its
+    // workspace from message one. Engagement state still gated on existence.
     const output = { system: ["original prompt"] }
     await systemTransformHook(
       { sessionID: "nonexistent-session-12345", model: {} },
       output,
     )
-    expect(output.system).toEqual(["original prompt"])
+    expect(output.system).toHaveLength(2)
+    expect(output.system[0]).toBe("original prompt")
+    expect(output.system[1]).toContain("Session Working Directory")
   })
 
   test("hook appends state when state exists", async () => {

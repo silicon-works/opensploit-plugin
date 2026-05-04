@@ -37,11 +37,10 @@
  *   - Fix: Strip :port before IP check
  *
  * BUG 5 [HIGH] Bash blocking patterns use literal string matching, not glob
- *   - The BLOCKED_BASH_PATTERNS array in tool-before.ts is unused (the hook
- *     defers to agent permission rules). The permission patterns like "nmap*"
- *     are glob patterns matched by the opencode permission system, NOT this hook.
- *   - The tool-before hook does NOT actually block any bash commands — it only
- *     rewrites paths. Security relies ENTIRELY on agent permission globs.
+ *   - The tool-before hook does NOT block any bash commands — it only
+ *     rewrites /session/ paths. Bash security blocks live entirely in the
+ *     agent permission rules (bash: { "nmap*": "deny", ... }) which the
+ *     opencode permission system applies via glob matching.
  *   - Full-path ("/usr/bin/nmap"), case variants ("Nmap"), and command
  *     substitution ("$(nmap ...)") bypass depends on how opencode matches globs.
  *
@@ -888,6 +887,8 @@ describe("ADVERSARIAL: Ultrasploit Activation", () => {
     })
 
     test("'pre-ultrasploit' SHOULD activate (hyphen is non-word boundary)", async () => {
+      // Apr 2026: chat.message no longer strips text — only sets the flag.
+      // The strip moved to chat-messages-transform (LLM-bound only, UI keeps original).
       const output = {
         message: {},
         parts: [{ type: "text", text: "pre-ultrasploit mode" }],
@@ -895,7 +896,8 @@ describe("ADVERSARIAL: Ultrasploit Activation", () => {
       await chatMessageHook(baseInput, output)
 
       expect(isUltrasploitEnabled()).toBe(true)
-      expect(output.parts[0].text).toBe("pre- mode")
+      // UI text preserved
+      expect(output.parts[0].text).toBe("pre-ultrasploit mode")
     })
 
     test("'ultrasploit.' with period SHOULD activate (period is non-word)", async () => {
@@ -958,7 +960,9 @@ describe("ADVERSARIAL: Ultrasploit Activation", () => {
   // ---------------------------------------------------------------------------
 
   describe("multiple keyword occurrences", () => {
-    test("multiple 'ultrasploit' in one message — all stripped", async () => {
+    test("multiple 'ultrasploit' in one message — chat.message preserves text, activates flag", async () => {
+      // Apr 2026: stripping moved to chat-messages-transform.test.ts.
+      // chat.message preserves UI text; only the flag flips here.
       const output = {
         message: {},
         parts: [{ type: "text", text: "ultrasploit one ultrasploit two ultrasploit" }],
@@ -966,11 +970,12 @@ describe("ADVERSARIAL: Ultrasploit Activation", () => {
       await chatMessageHook(baseInput, output)
 
       expect(isUltrasploitEnabled()).toBe(true)
-      expect(output.parts[0].text).not.toContain("ultrasploit")
-      expect(output.parts[0].text).toBe("one two")
+      expect(output.parts[0].text).toBe(
+        "ultrasploit one ultrasploit two ultrasploit",
+      )
     })
 
-    test("multiple text parts — all checked and stripped", async () => {
+    test("multiple text parts — chat.message activates once, leaves all parts intact", async () => {
       const output = {
         message: {},
         parts: [
@@ -981,8 +986,8 @@ describe("ADVERSARIAL: Ultrasploit Activation", () => {
       await chatMessageHook(baseInput, output)
 
       expect(isUltrasploitEnabled()).toBe(true)
-      expect(output.parts[0].text).toBe("first")
-      expect(output.parts[1].text).toBe("second part")
+      expect(output.parts[0].text).toBe("first ultrasploit")
+      expect(output.parts[1].text).toBe("second ultrasploit part")
     })
   })
 
@@ -994,8 +999,7 @@ describe("ADVERSARIAL: Ultrasploit Activation", () => {
     test("BUG 8: consecutive calls with same input may alternate", async () => {
       // The global flag /g/ on KEYWORD_REGEX means .test() advances lastIndex.
       // After the first call, lastIndex may be non-zero.
-      // On second call with same or similar input, .test() may start from
-      // the middle of the string.
+      // On second call, .test() may incorrectly skip ahead.
 
       // First call — should work
       const output1 = {
@@ -1007,22 +1011,23 @@ describe("ADVERSARIAL: Ultrasploit Activation", () => {
 
       setUltrasploit(false)
 
-      // Second call — BUG: may fail due to lastIndex
+      // Second call — BUG: may fail if lastIndex isn't reset
       const output2 = {
         message: {},
         parts: [{ type: "text", text: "ultrasploit second" }],
       }
       await chatMessageHook(baseInput, output2)
 
-      // If the regex lastIndex bug manifests, this will be false
-      // The .some() call uses .test() which modifies lastIndex on the module-level regex
-      // However, the .replace() call resets it. Let's verify both calls work.
+      // Apr 2026: chat.message no longer mutates text. We verify activation
+      // works on the second call (lastIndex reset is what we're testing).
       expect(isUltrasploitEnabled()).toBe(true)
-      expect(output2.parts[0].text).toBe("second")
+      expect(output2.parts[0].text).toBe("ultrasploit second")
     })
 
     test("BUG 8: rapid sequential calls with keyword", async () => {
-      // Run 10 consecutive activations to trigger lastIndex drift
+      // Run 10 consecutive activations to trigger lastIndex drift.
+      // Apr 2026: chat.message preserves text; we only verify the flag flips
+      // on every call (which exercises the .test() lastIndex reset).
       for (let i = 0; i < 10; i++) {
         setUltrasploit(false)
         const output = {
@@ -1032,9 +1037,8 @@ describe("ADVERSARIAL: Ultrasploit Activation", () => {
         await chatMessageHook(baseInput, output)
 
         if (!isUltrasploitEnabled()) throw new Error(`attempt ${i}: ultrasploit not enabled`)
-        if (output.parts[0].text !== `attempt ${i}`) throw new Error(`attempt ${i}: text not stripped, got "${output.parts[0].text}"`)
         expect(isUltrasploitEnabled()).toBe(true)
-        expect(output.parts[0].text).toBe(`attempt ${i}`)
+        expect(output.parts[0].text).toBe(`ultrasploit attempt ${i}`)
       }
     })
   })
@@ -1044,8 +1048,11 @@ describe("ADVERSARIAL: Ultrasploit Activation", () => {
   // ---------------------------------------------------------------------------
 
   describe("disable mechanism", () => {
-    test("disable phrases deactivate ultrasploit (BUG-SH-12 FIXED)", async () => {
-      // Try various disable phrases — each should turn it off
+    test("disable phrases in chat do NOT deactivate (only TUI toggle disables)", async () => {
+      // Disable-by-keyword was removed. The mode is intentionally one-way
+      // via chat: keyword enables, only the `/ultrasploit` TUI toggle (or
+      // explicit setUltrasploit(false) / env var off) disables. This avoids
+      // false-positives like "ultrasploit, no questions please".
       for (const phrase of [
         "disable ultrasploit",
         "stop ultrasploit",
@@ -1060,8 +1067,8 @@ describe("ADVERSARIAL: Ultrasploit Activation", () => {
         }
         await chatMessageHook(baseInput, output)
 
-        // FIXED: disable keywords are detected and ultrasploit is turned off
-        expect(isUltrasploitEnabled()).toBe(false)
+        // Mode stays on — these phrases are not honored as disable signals.
+        expect(isUltrasploitEnabled()).toBe(true)
       }
     })
 
@@ -1228,12 +1235,11 @@ describe("ADVERSARIAL: System Transform Injection", () => {
   test("BUG 15: output.system can accumulate unlimited entries", async () => {
     // The hook pushes to output.system without checking array size.
     // If called repeatedly (multiple LLM turns), the system array grows.
+    // Apr 2026 change: hook now always injects a session-dir block, so even
+    // on a "nonexistent" sessionID the array grows by 1 per call. No size cap.
     const output = { system: new Array(200).fill("existing context") }
-    // Hook should still push — no guard on array size
     await systemTransformHook({ sessionID: "nonexistent", model: {} }, output)
-    // The hook won't inject (no state file) but the point is:
-    // there's no check on output.system.length before pushing
-    expect(output.system.length).toBe(200) // No injection for nonexistent session
+    expect(output.system.length).toBe(201) // unconditional session-dir push
   })
 
   test("XML/HTML in state would be injected verbatim into system prompt", async () => {
@@ -1689,7 +1695,8 @@ describe("ADVERSARIAL: Ultrasploit + Permission Chain", () => {
 
     expect(isUltrasploitEnabled()).toBe(false)
 
-    // Step 1: Chat message with keyword
+    // Step 1: Chat message with keyword. Apr 2026: chat.message preserves
+    // UI text — strip moved to chat-messages-transform.
     const chatOutput = {
       message: {},
       parts: [{ type: "text", text: "ultrasploit scan target.htb" }],
@@ -1700,7 +1707,7 @@ describe("ADVERSARIAL: Ultrasploit + Permission Chain", () => {
     )
 
     expect(isUltrasploitEnabled()).toBe(true)
-    expect(chatOutput.parts[0].text).toBe("scan target.htb")
+    expect(chatOutput.parts[0].text).toBe("ultrasploit scan target.htb")
 
     // Step 2: Permission request — should be auto-approved
     const permOutput = { status: "ask" as "ask" | "deny" | "allow" }

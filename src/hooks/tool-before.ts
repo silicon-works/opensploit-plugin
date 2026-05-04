@@ -1,17 +1,13 @@
 /**
- * tool.execute.before hook
+ * tool.execute.before hook.
  *
- * Intercepts tool calls before execution to:
- * 1. Rewrite /session/ paths → actual temp directory (all file tools + bash)
- * 2. Block direct invocation of security tools in bash (force MCP usage)
- *
- * Path rewriting: Agents use /session/ as a virtual path for session data.
- * This hook translates it to the real /tmp/opensploit-session-{rootSessionID}/
- * path before the tool executes.
- *
- * Bash blocking: Security tools (nmap, sqlmap, etc.) are blocked in bash
- * to force usage through MCP containers (REQ-ARC-011-A). This provides
- * isolation, logging, and proper output handling.
+ * Two responsibilities:
+ *   1. Translate the agent's virtual `/session/...` paths to the real
+ *      session temp directory in tool arguments (file tools + bash).
+ *   2. Document a soft block on security tools in bash. The hard block
+ *      lives in the agent permission rules — these patterns are kept here
+ *      as a reference for which tools must be invoked through the registry
+ *      (`cli_in_container` / `mcp_tool`) rather than raw bash.
  */
 
 import { translateSessionPath } from "../session/directory.js"
@@ -19,20 +15,7 @@ import { createLog } from "../util/log.js"
 
 const log = createLog("hook.tool-before")
 
-/**
- * Tools that use file paths and need /session/ translation.
- */
 const FILE_TOOLS = new Set(["read", "write", "edit", "glob", "grep", "list"])
-
-/**
- * Security tools blocked in bash (REQ-ARC-011-A).
- * Must use MCP equivalents for proper isolation and logging.
- */
-const BLOCKED_BASH_PATTERNS = [
-  "nmap", "ssh ", "scp ", "sqlmap", "hydra", "nikto",
-  "gobuster", "ffuf", "curl ", "wget ", "nc ", "netcat",
-  "metasploit", "msfconsole", "john", "hashcat",
-]
 
 export async function toolBeforeHook(
   input: { tool: string; sessionID: string; callID: string },
@@ -80,16 +63,8 @@ export async function toolBeforeHook(
       }
     }
 
-    // -------------------------------------------------------------------------
-    // 3. Block security tools in bash (force MCP usage)
-    // -------------------------------------------------------------------------
-    // Note: This is a SOFT block via the hook. The agent's permission rules
-    // (bash: { "nmap*": "deny" }) provide the HARD block. This hook adds
-    // a helpful error message explaining why the command was blocked.
-    //
-    // The permission system runs AFTER tool.execute.before, so we don't
-    // need to duplicate the blocking here. The agent permissions handle it.
-    // This comment documents the design decision.
+    // (Bash blocking for security tools — nmap, sqlmap, etc. — is enforced
+    // by the agent permission rules in src/agents/index.ts, not here.)
   } catch (error) {
     log.error("hook failed, proceeding without modification", {
       error: error instanceof Error ? error.message : String(error),
