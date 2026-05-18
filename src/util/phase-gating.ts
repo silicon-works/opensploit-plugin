@@ -32,7 +32,6 @@ export namespace PhaseGating {
     // Reconnaissance tools
     nmap: "reconnaissance",
     masscan: "reconnaissance",
-    "cve-lookup": "reconnaissance",
 
     // Enumeration tools
     ffuf: "enumeration",
