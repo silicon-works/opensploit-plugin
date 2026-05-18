@@ -25,7 +25,6 @@ describe("tool.phase-gating", () => {
     test("maps reconnaissance tools correctly", () => {
       expect(PhaseGating.getToolPhase("nmap")).toBe("reconnaissance")
       expect(PhaseGating.getToolPhase("masscan")).toBe("reconnaissance")
-      expect(PhaseGating.getToolPhase("web-fingerprint")).toBe("reconnaissance")
     })
 
     test("maps enumeration tools correctly", () => {
