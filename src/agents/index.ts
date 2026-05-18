@@ -95,6 +95,11 @@ type AgentConfig = {
   color?: string
   temperature?: number
   hidden?: boolean
+  // Cap on internal LLM turns within a single sub-agent invocation.
+  // opencode honors this at session/prompt.ts (`agent.steps ?? Infinity`).
+  // Used by leaf executors to bound runaway loops (strategy drift,
+  // hallucinated repetition).
+  steps?: number
   permission?: Record<string, any>
 }
 
@@ -106,6 +111,13 @@ type AgentConfig = {
  */
 export function loadAgents(): Record<string, AgentConfig> {
   const base = readPrompt("pentest-base.txt")
+  // Slim base for leaf executors (tool-runner). Drops ~80% of pentest-base —
+  // the parts about orchestration, tool-runner delegation mandate, web research,
+  // todo tracking, sub-agent spawning, captcha. Keeps the universal mechanics
+  // (workspace paths, non-interactive execution, subagent contract). Cuts
+  // per-spawn input cost ~5× on the system prompt and reduces irrelevant-rule
+  // distraction that contributes to strategy drift in long internal turns.
+  const leafBase = readPrompt("pentest-base-leaf.txt")
 
   return {
     pentest: {
@@ -227,9 +239,24 @@ export function loadAgents(): Record<string, AgentConfig> {
       color: "#16a085",
       description:
         "Tool executor - runs one tool call via cli_in_container or mcp_tool and returns a clean <tool_result> summary. Invoked by phase agents; does not decide strategy or pivot.",
-      prompt: base + "\n\n" + readPrompt("pentest/tool-runner.txt"),
+      // Use the slim leaf base, not the full pentest-base. Tool-runner's job
+      // is mechanical (lookup-execute-classify-emit), not orchestrative — most
+      // of pentest-base (tool-execution mandate, todo tracking, delegation,
+      // captcha rules, web research) doesn't apply to it and only inflates
+      // the system prompt that gets re-sent on every internal turn. See the
+      // "leaf executor" carve-out paragraph in pentest-base.txt § Tool Execution.
+      prompt: leafBase + "\n\n" + readPrompt("pentest/tool-runner.txt"),
       temperature: 0.1,
       hidden: true,
+      // Cap internal turns. Empirical p95 from a Forest engagement (24
+      // spawns) was 13; the three highest (12, 13, 17) were either
+      // strategy drift or hallucination loops. Set high enough that
+      // legitimate complex recoveries (multi-step impacket chains, gcc
+      // compile + script execution + result parsing) have ample room,
+      // while still bounding pathological loops. The leaf-base "no
+      // reformulation" rule is the primary defense — this cap is the
+      // belt-and-suspenders ceiling.
+      steps: 20,
       // Tool-runner is a leaf executor by design — its prompt explicitly
       // forbids spawning. Explicit task deny is defense-in-depth alongside
       // the session-level restriction set in tool/task.ts.

@@ -169,6 +169,146 @@ describe("registry schema validation", () => {
     expect(values).toContain(null)
     expect(values).toContain("tcp_connect")
   })
+
+  // ── Verbose-mode schema fields (failure_signatures, gotchas, usage_patterns) ──
+  //
+  // These three fields are what tool-runner reads to interpret tool output.
+  // Schema accepts them as optional arrays; passthrough() preserves any
+  // future fields tool-yaml authors add (severity, line_context_max, etc.)
+  // without forcing a registry rebuild.
+
+  test("RegistryToolSchema accepts failure_signatures with substring + regex patterns", () => {
+    const tool = RegistryToolSchema.parse({
+      name: "impacket",
+      description: "AD attack toolkit",
+      failure_signatures: [
+        // Substring (default — pattern_type omitted)
+        {
+          signal: "STATUS_LOGON_FAILURE",
+          error_class: "auth_failed",
+          remediation: "Try different credentials or check if account is locked.",
+        },
+        // Explicit substring
+        {
+          signal: "[Errno 111] Connection refused",
+          pattern_type: "substring",
+          error_class: "network_unreachable",
+        },
+        // Regex
+        {
+          signal: "computerfile.*[Nn]o such file",
+          pattern_type: "regex",
+          error_class: "tool_misconfigured",
+          remediation: "The target hostname couldn't be resolved.",
+        },
+      ],
+    })
+    expect(tool.failure_signatures).toHaveLength(3)
+    expect(tool.failure_signatures?.[0].signal).toBe("STATUS_LOGON_FAILURE")
+    expect(tool.failure_signatures?.[0].pattern_type).toBeUndefined()
+    expect(tool.failure_signatures?.[2].pattern_type).toBe("regex")
+  })
+
+  test("RegistryToolSchema rejects failure_signature with invalid pattern_type", () => {
+    expect(() =>
+      RegistryToolSchema.parse({
+        name: "x",
+        description: "y",
+        failure_signatures: [{ signal: "FOO", pattern_type: "glob" }],
+      })
+    ).toThrow()
+  })
+
+  test("RegistryToolSchema rejects failure_signature missing signal", () => {
+    expect(() =>
+      RegistryToolSchema.parse({
+        name: "x",
+        description: "y",
+        failure_signatures: [{ remediation: "no signal" }],
+      })
+    ).toThrow()
+  })
+
+  test("RegistryToolSchema accepts gotchas as plain string array", () => {
+    const tool = RegistryToolSchema.parse({
+      name: "metasploit",
+      description: "Exploitation framework",
+      gotchas: [
+        "Sessions persist in msfrpcd memory across MCP calls.",
+        "Default LPORT 4444 collides with multiple existing handlers.",
+      ],
+    })
+    expect(tool.gotchas).toHaveLength(2)
+    expect(tool.gotchas?.[0]).toContain("Sessions persist")
+  })
+
+  test("RegistryToolSchema accepts usage_patterns for kind:mcp (method+args) and kind:cli (binary+command)", () => {
+    const tool = RegistryToolSchema.parse({
+      name: "metasploit",
+      description: "Exploitation framework",
+      usage_patterns: [
+        // kind:mcp shape
+        {
+          name: "Search for an exploit by CVE",
+          method: "search_modules",
+          args: { query: "ms17-010", type: "exploit" },
+          when: "Find Metasploit modules matching a CVE.",
+          preferred: true,
+        },
+        // kind:cli single-binary shape
+        {
+          name: "Quick TCP scan",
+          command: "-sV -Pn {target}",
+          when: "Detect service versions on common ports.",
+        },
+        // kind:cli multi-binary shape
+        {
+          name: "Dump SAM via secretsdump",
+          binary: "impacket-secretsdump",
+          command: "-just-dc {domain}/{user}:{password}@{target}",
+          when: "Extract domain hashes when DA creds are available.",
+        },
+      ],
+    })
+    expect(tool.usage_patterns).toHaveLength(3)
+    expect(tool.usage_patterns?.[0].method).toBe("search_modules")
+    expect(tool.usage_patterns?.[0].preferred).toBe(true)
+    expect(tool.usage_patterns?.[1].command).toContain("-sV")
+    expect(tool.usage_patterns?.[2].binary).toBe("impacket-secretsdump")
+  })
+
+  test("RegistryToolSchema accepts tool with no verbose-mode fields (backward-compat)", () => {
+    // Many tool.yamls today have no failure_signatures, gotchas, or
+    // usage_patterns. Schema should leave these undefined, not blow up.
+    const tool = RegistryToolSchema.parse({
+      name: "minimal",
+      description: "Has no operational contract beyond methods",
+    })
+    expect(tool.failure_signatures).toBeUndefined()
+    expect(tool.gotchas).toBeUndefined()
+    expect(tool.usage_patterns).toBeUndefined()
+  })
+
+  test("RegistryToolSchema preserves passthrough fields on FailureSignature for forward-compat", () => {
+    // tool.yaml authors may add new fields (severity, dedup_strategy, etc.)
+    // before the schema is updated. passthrough() ensures those don't get
+    // dropped silently — they survive to render or to future code paths.
+    const tool = RegistryToolSchema.parse({
+      name: "x",
+      description: "y",
+      failure_signatures: [
+        {
+          signal: "FOO",
+          severity: "high",
+          // Hypothetical future field:
+          dedup_strategy: "by_line",
+        } as Record<string, unknown>,
+      ],
+    })
+    const sig = tool.failure_signatures?.[0] as Record<string, unknown>
+    expect(sig.severity).toBe("high")
+    expect(sig.dedup_strategy).toBe("by_line")
+  })
 })
 
 // ---------------------------------------------------------------------------
@@ -795,6 +935,322 @@ describe("formatOutput", () => {
     }
     const output = formatOutput(searchResult)
     expect(output).not.toContain("Suggested method:** `default`")
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 13b. formatOutput verbose mode — failure_signatures, gotchas, usage_patterns
+// ---------------------------------------------------------------------------
+//
+// `verbose: true` opts the per-tool block into rendering the operational
+// contract tool-runner needs: failure_signatures (substring/regex patterns
+// for output interpretation), gotchas (per-tool quirks), and usage_patterns
+// (canonical invocations). Default `verbose: false` preserves the discovery
+// shape — adding these fields under verbose=false is a regression.
+
+describe("formatOutput verbose mode", () => {
+  function buildSearchResult(toolDef: RegistryTool, toolId = "test-tool"): ToolSearchResult {
+    return {
+      query: "test",
+      results: [formatToolResult(toolId, toolDef)],
+      anti_pattern_warnings: [],
+      registry_hash: "abc123",
+    }
+  }
+
+  // ── Backward compatibility: verbose=false (default) ──────────────────
+
+  test("default (verbose unset) does NOT render failure_signatures section", () => {
+    const toolDef = makeTool({
+      failure_signatures: [
+        { signal: "STATUS_LOGON_FAILURE", error_class: "auth_failed", remediation: "creds bad" },
+      ],
+    })
+    const output = formatOutput(buildSearchResult(toolDef))
+    expect(output).not.toContain("Failure signatures")
+    expect(output).not.toContain("STATUS_LOGON_FAILURE")
+  })
+
+  test("default (verbose unset) does NOT render gotchas section", () => {
+    const toolDef = makeTool({ gotchas: ["A persistent quirk"] })
+    const output = formatOutput(buildSearchResult(toolDef))
+    expect(output).not.toContain("Gotchas")
+    expect(output).not.toContain("A persistent quirk")
+  })
+
+  test("default (verbose unset) does NOT render usage_patterns section", () => {
+    const toolDef = makeTool({
+      usage_patterns: [{ name: "Quick scan", method: "scan", args: { target: "10.0.0.1" } }],
+    })
+    const output = formatOutput(buildSearchResult(toolDef))
+    expect(output).not.toContain("Usage patterns")
+    expect(output).not.toContain("Quick scan")
+  })
+
+  test("explicit verbose=false matches default (no sections rendered)", () => {
+    const toolDef = makeTool({
+      failure_signatures: [{ signal: "FOO" }],
+      gotchas: ["bar"],
+      usage_patterns: [{ name: "baz", method: "do" }],
+    })
+    const output = formatOutput(buildSearchResult(toolDef), false)
+    expect(output).not.toContain("Failure signatures")
+    expect(output).not.toContain("Gotchas")
+    expect(output).not.toContain("Usage patterns")
+  })
+
+  // ── verbose=true: failure_signatures rendering ───────────────────────
+
+  test("verbose=true renders failure_signatures section with signal + remediation", () => {
+    const toolDef = makeTool({
+      name: "impacket",
+      failure_signatures: [
+        {
+          signal: "STATUS_LOGON_FAILURE",
+          error_class: "auth_failed",
+          remediation: "Try different credentials.",
+        },
+      ],
+    })
+    const output = formatOutput(buildSearchResult(toolDef, "impacket"), true)
+    expect(output).toContain("### Failure signatures")
+    expect(output).toContain("`STATUS_LOGON_FAILURE`")
+    expect(output).toContain("`auth_failed`")
+    expect(output).toContain("Try different credentials.")
+  })
+
+  test("verbose=true annotates regex pattern_type but leaves substring unmarked", () => {
+    const toolDef = makeTool({
+      failure_signatures: [
+        { signal: "literal substring" },
+        { signal: "literal explicit", pattern_type: "substring" },
+        { signal: "computerfile.*[Nn]o such file", pattern_type: "regex" },
+      ],
+    })
+    const output = formatOutput(buildSearchResult(toolDef), true)
+    // Substring (default) — no annotation
+    expect(output).toContain("`literal substring`")
+    expect(output).not.toContain("`literal substring` (regex)")
+    // Substring (explicit) — also no annotation, since substring is the default reading
+    expect(output).toContain("`literal explicit`")
+    expect(output).not.toContain("`literal explicit` (regex)")
+    // Regex — annotated
+    expect(output).toContain("`computerfile.*[Nn]o such file` (regex)")
+  })
+
+  test("verbose=true includes severity when present (forward-compat field)", () => {
+    const toolDef = makeTool({
+      failure_signatures: [
+        { signal: "FATAL_X", severity: "critical" } as Record<string, unknown>,
+      ] as Array<Record<string, unknown>>,
+    } as Partial<RegistryTool>)
+    const output = formatOutput(buildSearchResult(toolDef), true)
+    expect(output).toContain("severity: critical")
+  })
+
+  test("verbose=true tells the agent how to act on matches (the explainer prose)", () => {
+    const toolDef = makeTool({
+      failure_signatures: [{ signal: "X" }],
+    })
+    const output = formatOutput(buildSearchResult(toolDef), true)
+    // The explainer must mention the two status values tool-runner picks.
+    expect(output).toContain("failure_in_output")
+    expect(output).toContain("non_zero_exit")
+  })
+
+  // ── verbose=true: gotchas rendering ──────────────────────────────────
+
+  test("verbose=true renders gotchas section with all entries", () => {
+    const toolDef = makeTool({
+      gotchas: [
+        "First gotcha: ports below 1024 need privileged.",
+        "Second gotcha: cert errors on self-signed.",
+      ],
+    })
+    const output = formatOutput(buildSearchResult(toolDef), true)
+    expect(output).toContain("### Gotchas")
+    expect(output).toContain("First gotcha")
+    expect(output).toContain("Second gotcha")
+  })
+
+  // ── verbose=true: usage_patterns rendering ───────────────────────────
+
+  test("verbose=true renders kind:mcp usage pattern as `tool.method(args)`", () => {
+    const toolDef = makeTool({
+      name: "metasploit",
+      usage_patterns: [
+        {
+          name: "Search by CVE",
+          method: "search_modules",
+          args: { query: "ms17-010", type: "exploit" },
+          when: "Find Metasploit modules matching a CVE.",
+        },
+      ],
+    })
+    const output = formatOutput(buildSearchResult(toolDef, "metasploit"), true)
+    expect(output).toContain("### Usage patterns")
+    expect(output).toContain("**Search by CVE**")
+    expect(output).toContain('metasploit.search_modules(query="ms17-010", type="exploit")')
+    expect(output).toContain("*When:* Find Metasploit modules")
+  })
+
+  test("verbose=true renders kind:cli single-binary usage pattern as `tool command`", () => {
+    const toolDef = makeTool({
+      name: "nmap",
+      usage_patterns: [
+        {
+          name: "Quick TCP scan",
+          command: "-sV -Pn 10.10.10.5",
+          when: "Detect service versions on default ports.",
+        },
+      ],
+    })
+    const output = formatOutput(buildSearchResult(toolDef, "nmap"), true)
+    expect(output).toContain("**Quick TCP scan**")
+    expect(output).toContain("`nmap -sV -Pn 10.10.10.5`")
+  })
+
+  test("verbose=true renders kind:cli multi-binary usage pattern with explicit binary", () => {
+    const toolDef = makeTool({
+      name: "impacket",
+      usage_patterns: [
+        {
+          name: "Dump SAM via secretsdump",
+          binary: "impacket-secretsdump",
+          command: "-just-dc admin@10.10.10.5",
+          when: "Extract domain hashes when DA creds are available.",
+        },
+      ],
+    })
+    const output = formatOutput(buildSearchResult(toolDef, "impacket"), true)
+    expect(output).toContain("**Dump SAM via secretsdump**")
+    expect(output).toContain("`impacket-secretsdump -just-dc admin@10.10.10.5`")
+  })
+
+  test("verbose=true renders usage_pattern description (longer prose, separate from name/when)", () => {
+    // 5 of 578 real registry patterns use `description` for prose context
+    // beyond the short `name` label. Render it when present.
+    const toolDef = makeTool({
+      usage_patterns: [
+        {
+          name: "Authenticated SMB scan",
+          description: "Use this when you have valid creds and want to enumerate shares + ACLs.",
+          method: "scan",
+          args: { user: "admin", password: "X" },
+          when: "After credential harvesting succeeds.",
+        },
+      ],
+    })
+    const output = formatOutput(buildSearchResult(toolDef), true)
+    expect(output).toContain("Use this when you have valid creds")
+    // Description and When are different; both should render
+    expect(output).toContain("After credential harvesting succeeds.")
+  })
+
+  test("verbose=true renders env vars when usage_pattern declares them", () => {
+    // 2 of 578 real registry patterns use `env` for FAKETIME / KRB5CCNAME.
+    // Without rendering, the agent invoking the pattern wouldn't know to
+    // pass these env vars to cli_in_container.
+    const toolDef = makeTool({
+      name: "impacket",
+      usage_patterns: [
+        {
+          name: "Authenticated query with clock skew compensation",
+          binary: "impacket-getuserspns",
+          command: "-just-dc admin@10.10.10.5",
+          env: {
+            KRB5CCNAME: "/session/output/credentials/admin.ccache",
+            FAKETIME: "+5h",
+          },
+          when: "DC has 5+ hour skew vs container clock.",
+        },
+      ],
+    })
+    const output = formatOutput(buildSearchResult(toolDef, "impacket"), true)
+    expect(output).toContain("*Env:*")
+    expect(output).toContain('KRB5CCNAME="/session/output/credentials/admin.ccache"')
+    expect(output).toContain('FAKETIME="+5h"')
+  })
+
+  test("verbose=true marks preferred patterns with a star", () => {
+    const toolDef = makeTool({
+      usage_patterns: [
+        { name: "Plain output", command: "-oN /tmp/out" },
+        { name: "Structured XML output", command: "-oX /tmp/out.xml", preferred: true },
+      ],
+    })
+    const output = formatOutput(buildSearchResult(toolDef), true)
+    expect(output).toContain("**Plain output**")
+    // Star should follow the preferred pattern's name
+    expect(output).toMatch(/\*\*Structured XML output\*\* ⭐/)
+  })
+
+  test("verbose=true skips invocation line for descriptive-only pattern (no method/command)", () => {
+    // A few yamls have name + when only — no callable shape. We render the
+    // entry with name and "when" but skip the invocation backtick line.
+    const toolDef = makeTool({
+      name: "metasploit",
+      usage_patterns: [
+        { name: "General workflow note", when: "Use this approach for X." },
+      ],
+    })
+    const output = formatOutput(buildSearchResult(toolDef, "metasploit"), true)
+    expect(output).toContain("**General workflow note**")
+    expect(output).toContain("*When:* Use this approach for X.")
+    // No invocation line — `metasploit.undefined(...)` would be a bug.
+    expect(output).not.toContain("metasploit.undefined")
+    expect(output).not.toContain("metasploit ${")
+  })
+
+  // ── Empty-array defenses ─────────────────────────────────────────────
+
+  test("verbose=true with empty failure_signatures array does NOT render section header", () => {
+    const toolDef = makeTool({ failure_signatures: [] })
+    const output = formatOutput(buildSearchResult(toolDef), true)
+    expect(output).not.toContain("### Failure signatures")
+  })
+
+  test("verbose=true with empty gotchas array does NOT render section header", () => {
+    const toolDef = makeTool({ gotchas: [] })
+    const output = formatOutput(buildSearchResult(toolDef), true)
+    expect(output).not.toContain("### Gotchas")
+  })
+
+  test("verbose=true with empty usage_patterns array does NOT render section header", () => {
+    const toolDef = makeTool({ usage_patterns: [] })
+    const output = formatOutput(buildSearchResult(toolDef), true)
+    expect(output).not.toContain("### Usage patterns")
+  })
+
+  test("verbose=true with NO operational-contract fields renders no section headers", () => {
+    const toolDef = makeTool({})  // none of the 3 fields populated
+    const output = formatOutput(buildSearchResult(toolDef), true)
+    expect(output).not.toContain("### Failure signatures")
+    expect(output).not.toContain("### Gotchas")
+    expect(output).not.toContain("### Usage patterns")
+    // Standard sections still rendered (sanity check that the tool block exists)
+    expect(output).toContain("test-tool")
+  })
+
+  // ── Combined: all three sections render together ─────────────────────
+
+  test("verbose=true with all three fields renders all three sections in canonical order", () => {
+    const toolDef = makeTool({
+      name: "metasploit",
+      failure_signatures: [{ signal: "FAIL", remediation: "fix it" }],
+      gotchas: ["A quirk"],
+      usage_patterns: [{ name: "Do thing", method: "do_thing", args: { x: 1 } }],
+    })
+    const output = formatOutput(buildSearchResult(toolDef, "metasploit"), true)
+    const sigIdx = output.indexOf("### Failure signatures")
+    const gotchaIdx = output.indexOf("### Gotchas")
+    const patternsIdx = output.indexOf("### Usage patterns")
+    expect(sigIdx).toBeGreaterThan(-1)
+    expect(gotchaIdx).toBeGreaterThan(-1)
+    expect(patternsIdx).toBeGreaterThan(-1)
+    // Canonical order: failure_signatures → gotchas → usage_patterns
+    expect(sigIdx).toBeLessThan(gotchaIdx)
+    expect(gotchaIdx).toBeLessThan(patternsIdx)
   })
 })
 

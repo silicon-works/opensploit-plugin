@@ -182,8 +182,9 @@ describe("Core Agent Requirements (Section 3.2)", () => {
     // After Tier A (Apr 2026) the policy is registry-first rather than
     // "MCP-first" — kind:cli tools are also MCP-mediated, so the relevant
     // distinction is whether the agent searched the registry, not which
-    // protocol layer ends up running the tool.
-    expect(masterPrompt).toContain("Security Tools (registry-first, custom code as fallback)")
+    // protocol layer ends up running the tool. After Phase 2 (May 2026)
+    // the section header also names the delegation rule.
+    expect(masterPrompt).toContain("Security Tools (registry-first, delegate execution)")
     expect(masterPrompt).toContain("Custom code is acceptable")
     // Should explain when custom code is okay
     expect(masterPrompt).toContain("No registry tool exists")
@@ -621,10 +622,12 @@ describe("Prompt Content — Phase Subagents", () => {
 })
 
 describe("Prompt Content — TVAR in Subagent Prompts", () => {
-  test("TVAR framework referenced in all agent combined prompts (via base inheritance)", () => {
+  test("TVAR framework referenced in spawning-agent combined prompts (via base inheritance)", () => {
+    // pentest/tool-runner uses pentest-base-leaf.txt which intentionally
+    // omits the verbose TVAR framework — its contract is mechanical.
     for (const name of ALL_PENTEST_AGENTS) {
+      if (name === "pentest/tool-runner") continue
       const combined = agents[name].prompt
-      // Base prompt is concatenated — TVAR must be present
       expect(combined).toContain("TVAR")
       expect(combined).toContain("<thought>")
       expect(combined).toContain("<verify>")
@@ -645,16 +648,34 @@ describe("Prompt Content — TVAR in Subagent Prompts", () => {
 // =========================================================================
 
 describe("Prompt Structural Integrity", () => {
-  test("all prompts are composed as base + specific (base prefix check)", () => {
+  test("spawning-agent prompts are composed as base + specific (base prefix check)", () => {
+    // pentest/tool-runner is composed from pentest-base-leaf.txt + its own
+    // role prompt — it does NOT use the full pentest-base. Skip it for the
+    // base-prefix check; its leaf-base composition is asserted separately.
     for (const name of ALL_PENTEST_AGENTS) {
+      if (name === "pentest/tool-runner") continue
       const combined = agents[name].prompt
-      // Combined prompt must start with the base prompt content
       expect(combined.startsWith(basePrompt)).toBe(true)
     }
   })
 
-  test("all combined prompts are longer than base alone", () => {
+  test("tool-runner uses leaf base, not full pentest-base", () => {
+    // Explicit positive assertion of the leaf-base architecture: tool-runner's
+    // prompt starts with pentest-base-leaf.txt (slim, ~5KB) not pentest-base.txt
+    // (full, ~26KB). This documents the design choice and guards against
+    // someone accidentally reverting agents/index.ts to use the full base.
+    const leafBase = readFileSync(
+      join(__dirname, "../../src/agents/prompts/pentest-base-leaf.txt"),
+      "utf-8",
+    )
+    const runnerPrompt = agents["pentest/tool-runner"].prompt
+    expect(runnerPrompt.startsWith(leafBase)).toBe(true)
+    expect(runnerPrompt.startsWith(basePrompt)).toBe(false)
+  })
+
+  test("spawning-agent combined prompts are longer than base alone", () => {
     for (const name of ALL_PENTEST_AGENTS) {
+      if (name === "pentest/tool-runner") continue
       expect(agents[name].prompt.length).toBeGreaterThan(basePrompt.length + 100)
     }
   })

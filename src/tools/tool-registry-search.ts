@@ -74,6 +74,32 @@ function getDevRegistryPath(): string | undefined {
 const VALID_PHASES = ["reconnaissance", "enumeration", "exploitation", "post-exploitation"] as const
 type Phase = (typeof VALID_PHASES)[number]
 
+/**
+ * Columns we project out of the LanceDB tools table for every search variant.
+ *
+ * The two "magic" columns produced by LanceDB at query-time are NOT in this
+ * list — they get appended per call site:
+ *   - `_score`     : populated only by FTS search (`.search(query, "fts")`)
+ *   - `_distance`  : populated only by vector search (`.search(vector, ...)`)
+ *
+ * Plain `.query()` (no `.search(...)`) MUST NOT request either — they're
+ * computed-at-query-time columns, not stored fields, and `.query().select(["_score"])`
+ * fails with `Schema error: No field named _score`.
+ *
+ * Why we list them explicitly when they're available: lancedb auto-projects
+ * the magic columns when `.select()` omits them, but emits a deprecation
+ * warning (`lance::dataset::scanner`) saying that auto-projection will be
+ * removed in a future release. Explicit selection silences the warning AND
+ * guarantees `row._score`/`row._distance` survive when lancedb upgrades.
+ * The scoring path at scoreAndGroupMethods reads both fields directly.
+ */
+const TOOL_BASE_COLUMNS = [
+  "id", "tool_id", "method_name", "tool_name", "tool_description",
+  "method_description", "when_to_use", "phases_json",
+  "capabilities_json", "routing_json", "methods_json", "raw_json",
+  "see_also_json", "sparse_json",
+] as const
+
 // =============================================================================
 // Registry Zod Schemas (for validation)
 // =============================================================================
@@ -100,6 +126,67 @@ const MethodDefSchema = z.object({
   params: z.record(z.string(), ParamDefSchema).optional(),
   returns: z.record(z.string(), ReturnDefSchema).optional(),
 })
+
+// ─── Failure signature ────────────────────────────────────────────────────
+//
+// Substring match by default; opt-in regex via `pattern_type: regex`.
+//
+// Tool-runner reads these per-tool to detect warnings and errors that
+// `exit_code` alone misses (the warning-blindness gap — e.g., impacket
+// returning STATUS_LOGON_FAILURE in stdout despite exit=0). On a match,
+// tool-runner sets `status: failure_in_output` and surfaces `remediation`
+// to the orchestrator agent.
+//
+// `pattern_type` defaults to `substring` (95% of authored signatures).
+// `error_class` is a free-form taxonomy hint (auth_failed, time_skew,
+// rate_limited, etc.) that the agent can branch on.
+//
+// `.passthrough()` is intentional — future fields (line_context_max,
+// severity, dedup_strategy) added to tool.yaml stay forward-compatible
+// without forcing a registry rebuild.
+const FailureSignatureSchema = z.object({
+  signal: z.string(),
+  pattern_type: z.enum(["substring", "regex"]).optional(),
+  error_class: z.string().optional(),
+  remediation: z.string().optional(),
+  severity: z.string().optional(),
+}).passthrough()
+
+// ─── Usage pattern ────────────────────────────────────────────────────────
+//
+// Tool-runner uses these to pick canonical invocations matching an
+// operation name. Authors describe one call shape per common task:
+//
+//   - For kind:cli single-binary tools: provide `command` (argv template
+//     after the registry's top-level `binary:` is prepended).
+//   - For kind:cli multi-binary toolkits (impacket-secretsdump,
+//     impacket-psexec, …): provide `binary` AND `command`. The registry
+//     entry's top-level `binary` is empty in this case.
+//   - For kind:mcp tools: provide `method` + `args` (structured).
+//
+// Optional fields:
+//   - `description` — prose context for the pattern (longer than `name`).
+//     Used by 5 of 578 real registry usage_patterns; rendered when present.
+//   - `env` — env vars to set on the subprocess (FAKETIME for clock-skew,
+//     KRB5CCNAME for Kerberos ticket cache). Used by 2 of 578 patterns
+//     today. Plumbed to cli_in_container's `env` arg by the caller.
+//   - `preferred: true` — marks the pattern tool-runner should pick when
+//     multiple match the operation name (e.g., the structured-output
+//     variant when both -oN and -oX are available).
+//
+// `.passthrough()` is intentional — same forward-compat reasoning as
+// FailureSignatureSchema.
+const UsagePatternSchema = z.object({
+  name: z.string(),
+  description: z.string().optional(),
+  method: z.string().optional(),
+  binary: z.string().optional(),
+  command: z.string().optional(),
+  args: z.record(z.string(), z.any()).optional(),
+  env: z.record(z.string(), z.string()).optional(),
+  when: z.string().optional(),
+  preferred: z.boolean().optional(),
+}).passthrough()
 
 const NeverUseForEntrySchema = z.union([
   z.string(),
@@ -142,6 +229,12 @@ const RegistryToolSchema = z.object({
     })
     .optional(),
   methods: z.record(z.string(), MethodDefSchema).optional(),
+  // Operational contract surfaced to tool-runner in verbose mode. All three
+  // are optional — many tool.yamls have only some (42 of 70 today have
+  // failure_signatures populated; gotchas + usage_patterns are sparser).
+  failure_signatures: z.array(FailureSignatureSchema).optional(),
+  gotchas: z.array(z.string()).optional(),
+  usage_patterns: z.array(UsagePatternSchema).optional(),
 }).passthrough() // Allow extra fields like see_also, warnings, internal
 
 const RegistrySchema = z.object({
@@ -158,6 +251,8 @@ type ParamDef = z.infer<typeof ParamDefSchema>
 type ReturnDef = z.infer<typeof ReturnDefSchema>
 type MethodDef = z.infer<typeof MethodDefSchema>
 type NeverUseForEntry = z.infer<typeof NeverUseForEntrySchema>
+type FailureSignature = z.infer<typeof FailureSignatureSchema>
+type UsagePattern = z.infer<typeof UsagePatternSchema>
 type RegistryTool = z.infer<typeof RegistryToolSchema>
 type Registry = z.infer<typeof RegistrySchema>
 
@@ -197,6 +292,13 @@ interface ToolResult {
   }
   methods: ToolMethodResult[]
   warning?: string
+  // Verbose-mode operational contract — only populated when the search
+  // tool's `verbose: true` arg is set. Default search results omit these
+  // to keep discovery output scannable; tool-runner enables verbose for
+  // exact-name lookups where it needs the full contract.
+  failure_signatures?: FailureSignature[]
+  gotchas?: string[]
+  usage_patterns?: UsagePattern[]
 }
 
 interface ToolSearchResult {
@@ -415,9 +517,9 @@ interface GetRegistryResult {
 async function getRegistry(): Promise<GetRegistryResult> {
   const now = Date.now()
 
-  // 0. Dev override — load a local YAML file (iteration on curl/sqlmap/impacket
-  //    during Feature 35 pilot). Hash derives from file content so edits
-  //    invalidate cache automatically. Remote is skipped entirely.
+  // 0. Dev override — load a local YAML file for iterating on the registry.
+  //    Hash derives from file content so edits invalidate cache
+  //    automatically. Remote fetch is skipped entirely.
   const devPath = getDevRegistryPath()
   if (devPath) {
     try {
@@ -740,6 +842,13 @@ function formatToolResult(toolId: string, tool: RegistryTool, warning?: string):
     requirements: tool.requirements,
     methods,
     warning,
+    // Verbose-mode fields — always projected so callers can decide
+    // whether to render. The render decision lives in formatOutput,
+    // not here, so a downstream consumer (tool-runner harness, tests)
+    // can read these without re-parsing raw_json.
+    failure_signatures: tool.failure_signatures,
+    gotchas: tool.gotchas,
+    usage_patterns: tool.usage_patterns,
   }
 }
 
@@ -856,10 +965,7 @@ async function searchToolsLance(
         try {
           rawResults = await table
             .search(queryVector, "method_vector")
-            .select(["id", "tool_id", "method_name", "tool_name", "tool_description",
-                     "method_description", "when_to_use", "phases_json",
-                     "capabilities_json", "routing_json", "methods_json", "raw_json",
-                     "see_also_json", "sparse_json"])
+            .select([...TOOL_BASE_COLUMNS, "_distance"])
             .limit(limit * 8)
             .toArray()
         } catch {
@@ -867,20 +973,14 @@ async function searchToolsLance(
           try {
             rawResults = await table
               .search(queryVector, "tool_vector")
-              .select(["id", "tool_id", "method_name", "tool_name", "tool_description",
-                       "method_description", "when_to_use", "phases_json",
-                       "capabilities_json", "routing_json", "methods_json", "raw_json",
-                       "see_also_json", "sparse_json"])
+              .select([...TOOL_BASE_COLUMNS, "_distance"])
               .limit(limit * 8)
               .toArray()
           } catch {
             // Fall back to unqualified search (LanceDB picks the vector column)
             rawResults = await table
               .search(queryVector)
-              .select(["id", "tool_id", "method_name", "tool_name", "tool_description",
-                       "method_description", "when_to_use", "phases_json",
-                       "capabilities_json", "routing_json", "methods_json", "raw_json",
-                       "see_also_json", "sparse_json"])
+              .select([...TOOL_BASE_COLUMNS, "_distance"])
               .limit(limit * 8)
               .toArray()
           }
@@ -1077,21 +1177,24 @@ function scoreAndGroupMethods(
  * FTS-only search on the method-level tools table.
  */
 async function searchFTSOnly(table: any, query: string, limit: number): Promise<any[]> {
-  const selectColumns = ["id", "tool_id", "method_name", "tool_name", "tool_description",
-                         "method_description", "when_to_use", "phases_json",
-                         "capabilities_json", "routing_json", "methods_json", "raw_json",
-                         "see_also_json", "sparse_json"]
+  // FTS path includes `_score` (BM25 relevance) — see TOOL_BASE_COLUMNS docstring.
+  const ftsColumns = [...TOOL_BASE_COLUMNS, "_score"]
   try {
     return await table
       .search(query, "fts")
-      .select(selectColumns)
+      .select(ftsColumns)
       .limit(limit)
       .toArray()
   } catch (error) {
-    // FTS index may not exist — fall back to full scan
+    // FTS index may not exist — fall back to full scan via plain `.query()`.
+    // CRITICAL: do NOT pass ftsColumns here. `_score` is a query-time virtual
+    // column produced by FTS; plain `.query()` doesn't run an FTS engine and
+    // requesting `_score` errors with `Schema error: No field named _score`.
+    // Scoring path at scoreAndGroupMethods handles missing `_score` gracefully
+    // (falls through to the 0.05 baseline).
     log.warn("FTS search failed, using full scan", { error: String(error) })
     return await table.query()
-      .select(selectColumns)
+      .select([...TOOL_BASE_COLUMNS])
       .limit(10000)
       .toArray()
   }
@@ -1176,7 +1279,52 @@ function searchToolsInMemory(
 // Output Formatting
 // =============================================================================
 
-function formatOutput(result: ToolSearchResult): string {
+// ─── Verbose-mode helpers ────────────────────────────────────────────────
+//
+// formatUsagePatternInvocation renders a UsagePattern as the literal
+// invocation a caller (tool-runner or human) would issue. Three shapes:
+//
+//   1. kind:mcp pattern  → `${toolName}.${method}(arg1="v1", arg2=...)`
+//      Example: `metasploit.run_exploit(module="...", rhosts="...")`
+//   2. kind:cli single-binary → `${toolName} ${command}`
+//      Example: `nmap -sV -Pn 10.10.10.5`
+//   3. kind:cli multi-binary toolkit → `${pattern.binary} ${command}`
+//      Example: `impacket-secretsdump admin@10.10.10.5`
+//
+// Returns null when the pattern has neither `method` nor `command` —
+// some yaml entries are descriptive-only (just `name` + `when`) and
+// shouldn't be rendered as if they were callable.
+function formatUsagePatternInvocation(toolName: string, p: UsagePattern): string | null {
+  if (p.method) {
+    const argsStr = formatUsagePatternArgs(p.args ?? {})
+    return `${toolName}.${p.method}(${argsStr})`
+  }
+  if (p.command) {
+    const prefix = p.binary ?? toolName
+    return `${prefix} ${p.command}`
+  }
+  return null
+}
+
+function formatUsagePatternArgs(args: Record<string, unknown>): string {
+  return Object.entries(args)
+    .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
+    .join(", ")
+}
+
+// formatOutput renders a ToolSearchResult as markdown for an LLM consumer.
+//
+// `verbose` is opt-in. When false (default — discovery searches), per-tool
+// output stays scannable: description, methods, params, returns. When true
+// (tool-runner exact-name lookups), the per-tool block additionally
+// contains `failure_signatures`, `gotchas`, and `usage_patterns` — the
+// operational contract tool-runner needs to interpret raw output.
+//
+// Verbose-mode rendering for a tool with 30 failure_signatures and 18
+// usage_patterns balloons response size; that's why this is opt-in. A
+// search returning 5 tools with verbose=false is ~3-5KB; the same with
+// verbose=true can be 30KB+.
+function formatOutput(result: ToolSearchResult, verbose: boolean = false): string {
   const lines: string[] = []
 
   lines.push(`# Tool Registry Search Results`)
@@ -1294,6 +1442,83 @@ function formatOutput(result: ToolSearchResult): string {
       }
     }
 
+    // ── Verbose-mode operational contract ──────────────────────────────
+    //
+    // Rendered only when the search tool's `verbose: true` arg is set
+    // AND the field is non-empty. Empty-array defenses prevent stub
+    // section headers when a tool author included the field with no
+    // entries (some tool.yamls do this).
+    if (verbose) {
+      if (tool.failure_signatures && tool.failure_signatures.length > 0) {
+        lines.push(`### Failure signatures`)
+        lines.push(``)
+        lines.push(
+          `*Match these against tool stdout/stderr. On match: status = ` +
+          `\`failure_in_output\` (when exit_code == 0) or \`non_zero_exit\` ` +
+          `(when exit_code != 0). Surface the remediation hint to the ` +
+          `orchestrator agent rather than retrying blindly.*`
+        )
+        lines.push(``)
+        for (const sig of tool.failure_signatures) {
+          // pattern_type defaults to substring; only annotate the regex
+          // case so the agent doesn't have to read the absence.
+          const ptype = sig.pattern_type === "regex" ? " (regex)" : ""
+          const klass = sig.error_class ? ` \`${sig.error_class}\`` : ""
+          const sev = sig.severity ? ` *(severity: ${sig.severity})*` : ""
+          lines.push(`- \`${sig.signal}\`${ptype}${klass}${sev}`)
+          if (sig.remediation) {
+            lines.push(`  - *Remediation:* ${sig.remediation}`)
+          }
+        }
+        lines.push(``)
+      }
+
+      if (tool.gotchas && tool.gotchas.length > 0) {
+        lines.push(`### Gotchas`)
+        lines.push(``)
+        for (const g of tool.gotchas) {
+          lines.push(`- ${g}`)
+        }
+        lines.push(``)
+      }
+
+      if (tool.usage_patterns && tool.usage_patterns.length > 0) {
+        lines.push(`### Usage patterns`)
+        lines.push(``)
+        lines.push(
+          `*Canonical invocations for common tasks. Tool-runner picks the ` +
+          `pattern matching the requested operation; if multiple match, ` +
+          `prefer one with \`preferred: true\` (e.g., the structured-output ` +
+          `variant when both text and XML are available).*`
+        )
+        lines.push(``)
+        for (const p of tool.usage_patterns) {
+          const star = p.preferred ? " ⭐" : ""
+          lines.push(`- **${p.name}**${star}`)
+          if (p.description) {
+            lines.push(`  - ${p.description}`)
+          }
+          const invocation = formatUsagePatternInvocation(tool.name, p)
+          if (invocation) {
+            lines.push(`  - \`${invocation}\``)
+          }
+          // Env vars are part of the call contract (FAKETIME, KRB5CCNAME, …);
+          // render them inline so the agent sees them next to the invocation
+          // rather than having to re-fetch the yaml.
+          if (p.env && Object.keys(p.env).length > 0) {
+            const envStr = Object.entries(p.env)
+              .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
+              .join(" ")
+            lines.push(`  - *Env:* \`${envStr}\``)
+          }
+          if (p.when) {
+            lines.push(`  - *When:* ${p.when}`)
+          }
+        }
+        lines.push(``)
+      }
+    }
+
     lines.push(`---`)
     lines.push(``)
   }
@@ -1356,11 +1581,26 @@ export function createToolRegistrySearchTool() {
         .describe("Filter by specific capability (e.g., 'sql_injection', 'port_scanning', 'web_fuzzing')"),
       limit: z.number().optional().default(5).describe("Maximum number of results to return (default: 5)"),
       explain: z.boolean().optional().default(false).describe("Include detailed score breakdown for debugging ranking decisions"),
+      verbose: z
+        .boolean()
+        .optional()
+        .default(false)
+        .describe(
+          "When true, each returned tool's full operational contract is rendered: " +
+          "failure_signatures (substring/regex patterns to match against tool output, " +
+          "with remediation hints), gotchas (per-tool quirks the agent should know), " +
+          "and usage_patterns (canonical invocations for common tasks). Use this " +
+          "when you've already chosen a specific tool and need its full contract — " +
+          "for example, pentest/tool-runner doing an exact-name lookup before " +
+          "interpreting that tool's output. Default false: discovery searches stay " +
+          "scannable; with verbose=true a search returning 5 tools with rich yamls " +
+          "can balloon to 30KB+, so prefer specific queries when verbose is set."
+        ),
     },
     async execute(params, ctx: ToolContext): Promise<string> {
-      const { query, phase, capability, limit = 5, explain = false } = params
+      const { query, phase, capability, limit = 5, explain = false, verbose = false } = params
 
-      log.info("searching tool registry", { query, phase, capability, limit, explain })
+      log.info("searching tool registry", { query, phase, capability, limit, explain, verbose })
 
       // Get registry with hash-based freshness
       const { registry, hash, cacheStatus } = await getRegistry()
@@ -1394,8 +1634,10 @@ export function createToolRegistrySearchTool() {
         cache_status: cacheStatus,
       }
 
-      // Format base output
-      let output = formatOutput(searchResult)
+      // Format base output. `verbose` opts into rendering failure_signatures,
+      // gotchas, and usage_patterns per tool — the operational contract
+      // tool-runner needs once it has a specific tool in mind.
+      let output = formatOutput(searchResult, verbose)
 
       // Phase 5: Unified Search with experiences and insights
       try {

@@ -371,16 +371,18 @@ describe("Tool Registry Integration in TVAR", () => {
   })
 
   test("base prompt requires registry confirmation in verify block", () => {
-    // The verify-block confirmation now records the tool's kind and chosen
-    // invocation route so a missed search shows up loudly in trajectories.
+    // The verify-block confirmation records the tool's kind and the
+    // delegation route so a missed search or a missed tool-runner
+    // delegation shows up loudly in trajectories. Updated May 2026 when
+    // Phase 2 of the warning-blindness fix made delegation the only path.
     expect(basePrompt).toContain(
-      'Confirm "Registry searched: [yes/no], tool: [name] (kind:[cli|mcp]), invocation: [cli_in_container|mcp_tool]"'
+      'Confirm "Registry searched: [yes/no], tool: [name] (kind:[cli|mcp]), delegating via task → pentest/tool-runner"'
     )
   })
 
   test("master prompt requires registry confirmation in verify block", () => {
     expect(masterPrompt).toContain(
-      "Registry searched: yes/no. Selected tool: X (kind:cli|mcp) because Y. Invocation: cli_in_container | mcp_tool."
+      "Registry searched: yes/no. Selected tool: X (kind:cli|mcp) because Y. Delegating via task → pentest/tool-runner."
     )
   })
 

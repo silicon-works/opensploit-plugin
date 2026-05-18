@@ -97,8 +97,13 @@ describe("agents.loadAgents", () => {
     }
   })
 
-  test("all agents include TVAR reasoning framework from pentest-base", () => {
-    for (const agent of Object.values(agents)) {
+  test("all spawning agents include TVAR reasoning framework from pentest-base", () => {
+    // Leaf executors (pentest/tool-runner) use a slim leaf base that does
+    // NOT inherit the verbose TVAR framework — their contract is mechanical
+    // (lookup → execute → classify → emit) and the full TVAR rituals don't
+    // apply. Other agents must still inherit it.
+    for (const [name, agent] of Object.entries(agents)) {
+      if (name === "pentest/tool-runner") continue
       expect(agent.prompt).toContain("TVAR")
     }
   })

@@ -257,11 +257,15 @@ describe("prompt content vulnerabilities", () => {
     }
   })
 
-  test("7b. base prompt enforces registry-first and every agent inherits it", () => {
+  test("7b. base prompt enforces registry-first and every spawning agent inherits it", () => {
     // Both kind:cli (cli_in_container) and kind:mcp (mcp_tool) routes are
     // MCP-mediated; the agent must search the registry before either.
+    // Leaf executor (pentest/tool-runner) uses the slim leaf base — it
+    // doesn't pick tools (the phase agent does) so the registry-first
+    // mandate is irrelevant to it.
     expect(base).toContain("USE the registry for security operations")
     for (const [name, agent] of Object.entries(agents)) {
+      if (name === "pentest/tool-runner") continue
       expect(agent.prompt).toContain("USE the registry for security operations")
     }
   })
@@ -347,10 +351,13 @@ describe("prompt content vulnerabilities", () => {
     expect(true).toBe(true)
   })
 
-  test("11. TVAR framework is present in ALL agent prompts (via base inclusion)", () => {
+  test("11. TVAR framework is present in spawning-agent prompts (via base inclusion)", () => {
+    // pentest/tool-runner uses the slim leaf base which intentionally
+    // omits the verbose TVAR framework — its contract is mechanical and
+    // doesn't follow TVAR's thought/verify/action/reflect loop.
     for (const [name, agent] of Object.entries(agents)) {
+      if (name === "pentest/tool-runner") continue
       expect(agent.prompt).toContain("TVAR")
-      // "TVAR" appears in the base which is prepended to all
     }
   })
 
@@ -400,6 +407,316 @@ describe("prompt content vulnerabilities", () => {
     // pentestPermission has "*": "allow" which allows everything
     expect(post.permission?.["*"]).toBe("allow")
     // FINDING: soft prompt restriction only, not enforced by config
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 2b. tool-runner Delegation Mandate (Phase 2 of warning-blindness fix)
+// ---------------------------------------------------------------------------
+//
+// Every security-tool invocation (cli_in_container / mcp_tool) must be
+// dispatched through pentest/tool-runner via the `task` tool. The runner
+// classifies output against the registry's failure_signatures, catching
+// the "toolSuccess=true but the output contains STATUS_LOGON_FAILURE /
+// KRB_AP_ERR_SKEW / [CRITICAL] / [ERROR]" silent-failure pattern that
+// the vault evidence (12,816 events across 17 engagements, 2,634
+// "WARNING:" lines, ZERO tool-runner invocations) shows phase agents
+// have been missing. These tests assert the mandate is in pentest-base
+// (so all spawning agents inherit it) and that leaf executors are
+// carved out with belt-and-suspenders defense (prompt exemption +
+// permission deny on `task`).
+
+describe("tool-runner delegation mandate", () => {
+  const agents = loadAgents()
+  const base = readPrompt("pentest-base.txt")
+  const toolRunnerPrompt = readPrompt("pentest/tool-runner.txt")
+
+  // Phase agents that MUST receive the mandate via base concatenation.
+  // Excludes leaf executors (tool-runner, captcha) and the read-only
+  // report agent (no security tool calls at all).
+  const SPAWNING_AGENTS = [
+    "pentest",
+    "pentest/recon",
+    "pentest/enum",
+    "pentest/exploit",
+    "pentest/post",
+    "pentest/research",
+    "pentest/build",
+  ]
+  const LEAF_AGENTS = ["pentest/tool-runner", "pentest/captcha"]
+
+  test("M1. mandate section header is present in pentest-base", () => {
+    expect(base).toContain("## Tool Execution: Delegate to pentest/tool-runner (HARD RULE)")
+  })
+
+  test("M2. mandate uses imperative language (do NOT call directly)", () => {
+    // Soft "should" or "prefer" wording would let agents bypass; the
+    // section uses "do NOT" twice (lead sentence + canonical exception
+    // framing). Either form keeps the rule un-bypassable.
+    const sectionStart = base.indexOf("## Tool Execution: Delegate to pentest/tool-runner")
+    const sectionEnd = base.indexOf("## ", sectionStart + 1)
+    const section = base.slice(sectionStart, sectionEnd)
+    // imperative negation
+    expect(section).toMatch(/do NOT call|do NOT invoke/)
+    // "HARD RULE" marker tracks our convention from Workspace section
+    expect(section).toContain("HARD RULE")
+  })
+
+  test("M3. canonical task() invocation is shown as a code block", () => {
+    expect(base).toContain('subagent_type="pentest/tool-runner"')
+    expect(base).toMatch(/Execute tool\s+"<name>".*operation\s+"<method-or-pattern>"/s)
+  })
+
+  test("M4. mandate is grounded in real failure cases, not aspirational", () => {
+    // Citing concrete vault evidence keeps the rule from being read as
+    // a guideline. Each fixture below is a real engagement entry where
+    // toolSuccess=true masked a documented failure_signature.
+    expect(base).toContain("STATUS_LOGON_FAILURE")
+    expect(base).toContain("KRB_AP_ERR_SKEW")
+    expect(base).toMatch(/sqlmap.*\[CRITICAL\]/s)
+    expect(base).toMatch(/hydra.*\[ERROR\]/s)
+  })
+
+  test("M5. exactly two narrow exceptions are documented", () => {
+    // --help discovery and re-reading <raw_ref> via the read tool. Any
+    // additional exception widens the gap for warning-blindness.
+    expect(base).toMatch(/--help.*discovery|`--help`/s)
+    expect(base).toMatch(/Re-reading raw output|<raw_ref>/i)
+  })
+
+  test("M6. leaf-executor carve-out names tool-runner AND captcha", () => {
+    expect(base).toContain("Leaf-executor carve-out")
+    // Both leaves named so each agent recognizes itself as exempt
+    for (const leaf of LEAF_AGENTS) {
+      expect(base).toContain(leaf)
+    }
+  })
+
+  test("M7. Critical Rule #6 advertises the mandate (rule discoverability)", () => {
+    // Rule #6 in the Critical Rules list is what agents see first; if it
+    // doesn't reference the mandate, deeper sections may be skimmed past.
+    const ruleSection = base.slice(
+      base.indexOf("## Critical Rules"),
+      base.indexOf("## Tool Discovery Pattern"),
+    )
+    expect(ruleSection).toMatch(/DELEGATE EXECUTION.*pentest\/tool-runner/s)
+    // Rule references the dedicated section by its markdown header
+    expect(ruleSection).toMatch(/## Tool Execution/)
+  })
+
+  test("M8. all spawning agents inherit the mandate via base concatenation", () => {
+    for (const name of SPAWNING_AGENTS) {
+      const agent = agents[name]
+      expect(agent).toBeDefined()
+      expect(agent.prompt).toContain("Tool Execution: Delegate to pentest/tool-runner")
+      expect(agent.prompt).toContain('subagent_type="pentest/tool-runner"')
+    }
+  })
+
+  test("M9. tool-runner doesn't carry the mandate at all (Phase 6 leaf-base split)", () => {
+    // Originally we relied on a prompt-level "leaf carve-out" paragraph —
+    // tool-runner read the mandate but was told to ignore it. After the
+    // pentest-base-leaf.txt split (Phase 6), tool-runner doesn't read the
+    // mandate at all — cleaner. captcha is also a leaf executor but still
+    // uses the full pentest-base.txt (low volume, hasn't been moved); it
+    // sees the mandate via the carve-out paragraph and is exempt by name.
+    expect(agents["pentest/tool-runner"].prompt).not.toContain(
+      "Tool Execution: Delegate to pentest/tool-runner",
+    )
+    // Tool-runner still declares itself a leaf executor (via leaf base)
+    expect(agents["pentest/tool-runner"].prompt).toMatch(/leaf executor/i)
+    // Captcha still sees the mandate (full base) and the carve-out names it
+    expect(agents["pentest/captcha"].prompt).toContain(
+      "Tool Execution: Delegate to pentest/tool-runner",
+    )
+    expect(agents["pentest/captcha"].prompt).toContain("pentest/captcha")
+  })
+
+  test("M10. leaf agents have task: deny permission (defense-in-depth #2)", () => {
+    // Defense-in-depth #2 (permission-level): even if the prompt is
+    // misread, the runtime denies the spawn. This test guards against
+    // someone removing one layer thinking the other is enough.
+    for (const leaf of LEAF_AGENTS) {
+      const taskPerm = agents[leaf].permission?.task
+      expect(taskPerm).toBeDefined()
+      // Either {"*": "deny"} (explicit) or full deny via wildcard
+      if (typeof taskPerm === "object") {
+        expect((taskPerm as Record<string, string>)["*"]).toBe("deny")
+      }
+    }
+  })
+
+  test("M11. tool-runner role prompt re-states 'leaf executor' contract", () => {
+    // tool-runner.txt itself must be self-consistent: the role prompt
+    // tells the runner not to spawn, independent of the base carve-out.
+    expect(toolRunnerPrompt).toMatch(/leaf executor/i)
+    expect(toolRunnerPrompt).toMatch(/Invoke `?task`? to spawn another agent/i)
+  })
+
+  test("M12. pentest-base examples use task-delegation, not direct invocation", () => {
+    // Walk every <action> block in the discovery examples (between
+    // "## Tool Execution" and "## Context Budget") and assert each
+    // either uses task-delegation or sits inside a code block whose
+    // surrounding prose explicitly frames it as the leaf-executor's
+    // call shape (i.e., none should show a phase-agent direct call).
+    const sectionStart = base.indexOf("## Tool Execution")
+    const sectionEnd = base.indexOf("## Context Budget")
+    expect(sectionStart).toBeGreaterThan(0)
+    expect(sectionEnd).toBeGreaterThan(sectionStart)
+    const section = base.slice(sectionStart, sectionEnd)
+
+    // Count direct-call occurrences inside <action> blocks
+    const actionBlocks = [...section.matchAll(/<action>([\s\S]*?)<\/action>/g)].map(
+      (m) => m[1],
+    )
+    expect(actionBlocks.length).toBeGreaterThan(0)
+    for (const block of actionBlocks) {
+      const hasDirectCli = /^\s*cli_in_container\s*\(/m.test(block)
+      const hasDirectMcp = /^\s*mcp_tool\s*\(/m.test(block)
+      // An <action> block may contain `tool_registry_search` (allowed —
+      // not a security tool call) but must not contain a bare
+      // cli_in_container/mcp_tool call.
+      expect(hasDirectCli).toBe(false)
+      expect(hasDirectMcp).toBe(false)
+    }
+  })
+
+  test("M13. mandate is positioned BEFORE the discovery examples (read order)", () => {
+    // If the rule appears AFTER the examples, the agent reads the
+    // examples first and treats them as canonical. The rule must come
+    // first in the file.
+    const mandatePos = base.indexOf("## Tool Execution: Delegate")
+    const firstExamplePos = base.indexOf("### Example — kind:cli (nmap)")
+    expect(mandatePos).toBeGreaterThan(0)
+    expect(firstExamplePos).toBeGreaterThan(mandatePos)
+  })
+
+  test("M14. 'Don't delegate when' carries the security-tool exception note", () => {
+    // The general delegation guidance in pentest-base says "don't delegate
+    // for single-call answers" — that bullet would let agents bypass the
+    // tool-runner mandate without a carve-out. Check the carve-out is there.
+    const delegationStart = base.indexOf("## Delegation to Sub-Agents")
+    const delegationEnd = base.indexOf("## Session Directory")
+    const section = base.slice(delegationStart, delegationEnd)
+    expect(section).toContain("Don't delegate when")
+    expect(section).toMatch(/security-tool calls.*ALWAYS.*tool-runner/s)
+  })
+
+  // ---- Phase 2.4 — phase-prompt reframing ----
+  // The base mandate establishes the rule, but phase-specific prompts
+  // (recon/enum/exploit/research/build/master) used to contain direct
+  // cli_in_container / mcp_tool examples that contradicted the base.
+  // These tests guard against regression — phase prompts must show
+  // task-delegation in their <action>-block and "Built-in Tools"
+  // workflow examples.
+
+  // Phase prompts that have their own workflow examples + Built-in Tools
+  // listings. Excludes pentest/post (orchestrator that delegates to phase
+  // agents and never calls security tools itself), pentest/captcha and
+  // pentest/tool-runner (leaf executors), pentest/report (read-only).
+  const REFRAMED_PHASE_PROMPTS = [
+    "pentest.txt", // master
+    "pentest/recon.txt",
+    "pentest/enum.txt",
+    "pentest/exploit.txt",
+    "pentest/research.txt",
+    "pentest/build.txt",
+  ]
+
+  test("M15. each reframed phase prompt mentions tool-runner delegation", () => {
+    for (const file of REFRAMED_PHASE_PROMPTS) {
+      const content = readPrompt(file)
+      // Either the canonical task() call, or the symbolic "Task → tool-runner"
+      // bullet in the Built-in Tools listing — both forms count.
+      const hasCanonical = content.includes('subagent_type="pentest/tool-runner"')
+      const hasSymbolic = /Task.*pentest\/tool-runner/.test(content)
+      expect(hasCanonical || hasSymbolic).toBe(
+        true,
+        `${file} contains neither task() delegation nor a Task→tool-runner pointer`,
+      )
+    }
+  })
+
+  test("M16. no reframed phase prompt has direct cli_in_container/mcp_tool in <action> blocks", () => {
+    // <action> blocks model what the agent is supposed to DO. Anything in
+    // there must be the canonical delegation pattern or a non-tool-runner
+    // utility call (read, write, todowrite, tool_registry_search, etc.).
+    for (const file of REFRAMED_PHASE_PROMPTS) {
+      const content = readPrompt(file)
+      const blocks = [...content.matchAll(/<action>([\s\S]*?)<\/action>/g)].map(
+        (m) => m[1],
+      )
+      for (const block of blocks) {
+        const hasDirectCli = /^\s*cli_in_container\s*\(/m.test(block)
+        const hasDirectMcp = /^\s*mcp_tool\s*\(/m.test(block)
+        expect(hasDirectCli).toBe(
+          false,
+          `${file} <action> block contains direct cli_in_container call: ${block.slice(0, 200)}`,
+        )
+        expect(hasDirectMcp).toBe(
+          false,
+          `${file} <action> block contains direct mcp_tool call: ${block.slice(0, 200)}`,
+        )
+      }
+    }
+  })
+
+  test("M17. each reframed phase prompt's Built-in Tools listing routes security tools through tool-runner", () => {
+    // The Built-in Tools listing is what an agent reads first when figuring
+    // out what's available. Must point at tool-runner for security tool
+    // execution (not list cli_in_container / mcp_tool as primary paths).
+    for (const file of REFRAMED_PHASE_PROMPTS) {
+      const content = readPrompt(file)
+      const headerMatch = content.match(/##\s*(Built-in|Your)\s+Tools[^\n]*\n/)
+      expect(headerMatch).not.toBeNull()
+      const start = headerMatch!.index! + headerMatch![0].length
+      // Section ends at next ## header
+      const rest = content.slice(start)
+      const nextHeader = rest.match(/\n##\s+/)
+      const section = nextHeader ? rest.slice(0, nextHeader.index!) : rest
+      // Either the listing has the symbolic "task → pentest/tool-runner"
+      // bullet (case-insensitive, may use backticks), or it explicitly
+      // carves cli_in_container/mcp_tool down to the base prompt's narrow
+      // exceptions, or it routes through tool-runner via task() examples.
+      const tasksTRunner = /[Tt]ask.*pentest\/tool-runner/.test(section)
+      const carveOut = /reserved for the base prompt's two narrow exceptions/i.test(
+        section,
+      )
+      expect(tasksTRunner || carveOut).toBe(
+        true,
+        `${file} Built-in Tools listing does not route through tool-runner`,
+      )
+    }
+  })
+
+  test("M18. master prompt's CVE exploitation workflow uses task delegation", () => {
+    // pentest.txt §"Exploitation Approach (registry-first)" had a worked
+    // CVE example that listed direct cli_in_container/mcp_tool calls. After
+    // reframing, every step must delegate.
+    const master = readPrompt("pentest.txt")
+    const start = master.indexOf("## Exploitation Approach")
+    const end = master.indexOf("## ", start + 1)
+    expect(start).toBeGreaterThan(0)
+    const section = master.slice(start, end)
+    // No bare direct calls inside backticks should remain
+    expect(section).not.toMatch(/`cli_in_container\(tool=/)
+    expect(section).not.toMatch(/`mcp_tool\(tool=/)
+    // Delegation form must be present
+    expect(section).toContain('subagent_type="pentest/tool-runner"')
+  })
+
+  test("M19. post agent prompt is intentionally exempt — no changes required", () => {
+    // pentest/post is an orchestrator that ONLY spawns other phase agents
+    // (enum/exploit/build/research) and never calls security tools itself.
+    // It is intentionally not in REFRAMED_PHASE_PROMPTS. This test pins
+    // that exemption so future contributors don't try to make post.txt
+    // "consistent" with the others.
+    const post = readPrompt("pentest/post.txt")
+    expect(post).toContain("you NEVER call `mcp_tool`")
+    // Post still inherits the base mandate via concatenation
+    expect(agents["pentest/post"].prompt).toContain(
+      "Tool Execution: Delegate to pentest/tool-runner",
+    )
   })
 })
 
@@ -707,34 +1024,44 @@ describe("rainbow post-processor edge cases", () => {
 describe("prompt content cross-checks", () => {
   const agents = loadAgents()
 
-  test("all subagents include the base prompt TVAR section", () => {
+  // pentest/tool-runner uses the slim pentest-base-leaf.txt, not the full
+  // pentest-base.txt — orchestration-only sections are deliberately omitted.
+  // Each base-section cross-check below skips tool-runner accordingly.
+
+  test("all spawning subagents include the base prompt TVAR section", () => {
     const base = readPrompt("pentest-base.txt")
     const tvarSection = "## Reasoning Framework (TVAR)"
     expect(base).toContain(tvarSection)
 
     for (const [name, agent] of Object.entries(agents)) {
+      if (name === "pentest/tool-runner") continue
       expect(agent.prompt).toContain(tvarSection)
     }
   })
 
-  test("all subagents include captcha delegation rule from base", () => {
+  test("spawning subagents include captcha delegation rule from base", () => {
     const captchaRule = "CAPTCHA"
     for (const [name, agent] of Object.entries(agents)) {
-      // Every agent should know about CAPTCHA delegation via the base
+      if (name === "pentest/tool-runner") continue
       expect(agent.prompt).toContain(captchaRule)
     }
   })
 
-  test("base prompt non-interactive execution section is included for all", () => {
+  test("non-interactive execution section reaches all agents (including leaf base)", () => {
+    // Both bases include this section because non-interactive execution
+    // is universal mechanics — leaf executors run commands too.
     const marker = "Non-Interactive Execution"
     for (const [name, agent] of Object.entries(agents)) {
       expect(agent.prompt).toContain(marker)
     }
   })
 
-  test("base prompt context budget section is included for all", () => {
+  test("base prompt context budget section is included for spawning agents", () => {
+    // Leaf executors don't track context-budget themselves (they're called
+    // for one tool then exit). Skip them.
     const marker = "Context Budget"
     for (const [name, agent] of Object.entries(agents)) {
+      if (name === "pentest/tool-runner") continue
       expect(agent.prompt).toContain(marker)
     }
   })
