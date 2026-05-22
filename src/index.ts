@@ -2,6 +2,11 @@ import type { Plugin, Config } from "@opencode-ai/plugin"
 import { loadAgents } from "./agents/index.js"
 import { createMcpTool } from "./tools/mcp-tool.js"
 import { createCliInContainerTool } from "./tools/cli-in-container.js"
+import {
+  createCliRunDetachedTool,
+  createCliStatusDetachedTool,
+  createCliKillDetachedTool,
+} from "./tools/cli-detach.js"
 import { createUpdateEngagementStateTool, createReadEngagementStateTool } from "./tools/engagement-state.js"
 import { createBrowserHeadedTool } from "./tools/browser-headed.js"
 import { createHostsTool } from "./tools/hosts.js"
@@ -50,6 +55,9 @@ const OpenSploitPlugin: Plugin = async (ctx, options) => {
     tool: {
       mcp_tool: createMcpTool(),
       cli_in_container: createCliInContainerTool(),
+      cli_run_detached: createCliRunDetachedTool(),
+      cli_status_detached: createCliStatusDetachedTool(),
+      cli_kill_detached: createCliKillDetachedTool(),
       update_engagement_state: createUpdateEngagementStateTool(),
       read_engagement_state: createReadEngagementStateTool(),
       browser_headed_mode: createBrowserHeadedTool(),
