@@ -5,6 +5,9 @@
   "description": "Autonomous penetration testing plugin for OpenCode",
   "type": "module",
   "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/silicon-works/opensploit-plugin.git"
@@ -39,7 +42,8 @@
     "@opencode-ai/plugin": ">=1.4.0",
     "@opentui/core": ">=0.2.0 <0.3.0",
     "@opentui/solid": ">=0.2.0 <0.3.0",
-    "solid-js": ">=1.9.10"
+    "solid-js": ">=1.9.10",
+    "effect": ">=4.0.0-beta.46"
   },
   "peerDependenciesMeta": {
     "@opentui/core": {
@@ -59,7 +63,7 @@
     "solid-js": "1.9.10",
     "@types/js-yaml": "4.0.9",
     "@types/bun": "latest",
-    "effect": "4.0.0-beta.46",
+    "effect": "4.0.0-beta.66",
     "typescript": "5.8.2"
   },
   "engines": {
