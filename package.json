@@ -37,8 +37,8 @@
   },
   "peerDependencies": {
     "@opencode-ai/plugin": ">=1.4.0",
-    "@opentui/core": ">=0.1.97",
-    "@opentui/solid": ">=0.1.97",
+    "@opentui/core": ">=0.2.0 <0.3.0",
+    "@opentui/solid": ">=0.2.0 <0.3.0",
     "solid-js": ">=1.9.10"
   },
   "peerDependenciesMeta": {
@@ -54,8 +54,8 @@
   },
   "devDependencies": {
     "@opencode-ai/plugin": "1.4.3",
-    "@opentui/core": "0.1.97",
-    "@opentui/solid": "0.1.97",
+    "@opentui/core": "0.2.15",
+    "@opentui/solid": "0.2.15",
     "solid-js": "1.9.10",
     "@types/js-yaml": "4.0.9",
     "@types/bun": "latest",

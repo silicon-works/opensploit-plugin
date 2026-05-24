@@ -8,20 +8,21 @@
  * Uses api.renderer.addPostProcessFn() — runs after every frame render.
  */
 
-// Rainbow palette: 11 letters, 11 colors (0-1 range RGBA)
-// Matching fat fork's theme.tsx extmark colors exactly
+// Rainbow palette: 11 letters, 11 colors — 0-255 RGBA channels.
+// @opentui/core 0.2.x encodes fg/bg as Uint16Array (low byte = 0-255 value);
+// 0.1.x used Float32Array (0-1). Values are the hex colors as 0-255 ints.
 const RAINBOW: Array<{ r: number; g: number; b: number; a: number }> = [
-  { r: 1.0, g: 0.42, b: 0.42, a: 1 },   // u - #ff6b6b coral red
-  { r: 1.0, g: 0.663, b: 0.302, a: 1 },  // l - #ffa94d orange
-  { r: 1.0, g: 0.831, b: 0.231, a: 1 },  // t - #ffd43b gold
-  { r: 0.663, g: 0.89, b: 0.294, a: 1 },  // r - #a9e34b lime green
-  { r: 0.412, g: 0.859, b: 0.486, a: 1 }, // a - #69db7c mint
-  { r: 0.22, g: 0.851, b: 0.663, a: 1 },  // s - #38d9a9 teal
-  { r: 0.302, g: 0.671, b: 0.969, a: 1 }, // p - #4dabf7 cyan
-  { r: 0.455, g: 0.561, b: 0.988, a: 1 }, // l - #748ffc blue
-  { r: 0.592, g: 0.459, b: 0.98, a: 1 },  // o - #9775fa purple
-  { r: 0.855, g: 0.467, b: 0.949, a: 1 }, // i - #da77f2 violet
-  { r: 0.969, g: 0.514, b: 0.675, a: 1 }, // t - #f783ac pink
+  { r: 255, g: 107, b: 107, a: 255 }, // u - #ff6b6b coral red
+  { r: 255, g: 169, b: 77, a: 255 },  // l - #ffa94d orange
+  { r: 255, g: 212, b: 59, a: 255 },  // t - #ffd43b gold
+  { r: 169, g: 227, b: 75, a: 255 },  // r - #a9e34b lime green
+  { r: 105, g: 219, b: 124, a: 255 }, // a - #69db7c mint
+  { r: 56, g: 217, b: 169, a: 255 },  // s - #38d9a9 teal
+  { r: 77, g: 171, b: 247, a: 255 },  // p - #4dabf7 cyan
+  { r: 116, g: 143, b: 252, a: 255 }, // l - #748ffc blue
+  { r: 151, g: 117, b: 250, a: 255 }, // o - #9775fa purple
+  { r: 218, g: 119, b: 242, a: 255 }, // i - #da77f2 violet
+  { r: 247, g: 131, b: 172, a: 255 }, // t - #f783ac pink
 ]
 
 // "ultrasploit" as char codes (lowercase)
@@ -34,9 +35,11 @@ type RenderBuffer = {
   width: number
   height: number
   buffers: {
-    char: ArrayLike<number>
-    fg: Float32Array
-    bg: Float32Array
+    // @opentui/core 0.2.x: char = per-cell codepoints; fg/bg = Uint16Array,
+    // 4 channels per cell, low byte = 0-255 color value.
+    char: Uint32Array
+    fg: Uint16Array
+    bg: Uint16Array
   }
 }
 
