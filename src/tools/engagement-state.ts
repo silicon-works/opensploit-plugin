@@ -7,15 +7,6 @@ import { createLog } from "../util/log"
 import * as SessionDirectory from "../session/directory"
 import { getRootSession } from "../session/hierarchy"
 
-// Pattern capture not migrated yet — auto-capture is optional
-let checkAutoCapturePattern: ((sessionID: string, prev?: string, next?: string) => Promise<void>) | undefined
-try {
-  const mod = require("../pattern/capture")
-  checkAutoCapturePattern = mod.checkAutoCapturePattern
-} catch {
-  // pattern/ module not available yet — auto-capture disabled
-}
-
 
 const log = createLog("tool.engagement-state")
 
@@ -642,8 +633,6 @@ export function createUpdateEngagementStateTool() {
       const existingState = await loadEngagementState(sessionID)
 
       // Capture previous access level for auto-capture check (Doc 13 §Auto-Capture)
-      const previousAccessLevel = existingState.accessLevel as "none" | "user" | "root" | undefined
-
       // Merge updates
       const newState = mergeState(existingState, params)
 
@@ -654,16 +643,6 @@ export function createUpdateEngagementStateTool() {
 
       // Save updated state
       await saveEngagementState(sessionID, newState)
-
-      // Check for auto-capture trigger (Doc 13 §Pattern Capture)
-      // Run asynchronously to not block the tool response
-      const newAccessLevel = newState.accessLevel as "none" | "user" | "root" | undefined
-      if (previousAccessLevel !== newAccessLevel && checkAutoCapturePattern) {
-        // Fire and forget - don't await, don't block
-        checkAutoCapturePattern(sessionID, previousAccessLevel, newAccessLevel).catch((err: unknown) => {
-          log.error("auto-capture failed", { error: String(err) })
-        })
-      }
 
       // Build summary of what was updated
       const updates: string[] = []

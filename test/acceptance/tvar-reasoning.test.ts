@@ -213,7 +213,6 @@ describe("Failure Recovery & Adaptation (Section 16.3)", () => {
 
   test("base prompt instructs searching for alternatives after failure", () => {
     // After failures, agents should search for alternative tools/methods
-    expect(basePrompt).toContain("pattern_search")
     expect(basePrompt).toContain("failedAttempts")
   })
 
@@ -506,7 +505,7 @@ describe("Trajectory Recording — Prompt-Level (Section 16.5)", () => {
  * | REQ-RSN-013     | Plugin  | Yes         | Yes           | Plan step alignment in verify block              |
  * | REQ-RSN-020     | Plugin  | Yes         | Yes           | <reflect> with root cause analysis               |
  * | REQ-RSN-021     | Plugin  | Yes         | Yes           | Semantic loop warning + failedAttempts           |
- * | REQ-RSN-022     | Plugin  | Yes         | Yes           | pattern_search + root cause in next <thought>    |
+ * | REQ-RSN-022     | Plugin  | Yes         | Yes           | root cause analysis in next <thought>            |
  * | REQ-RSN-023     | Plugin  | Yes         | Yes           | 3+ stall → delegate + mark failed                |
  * | REQ-RSN-030     | Fork    | N/A         | Partial       | Prompt contrib: parseable TVAR blocks            |
  * | REQ-RSN-031     | Fork    | N/A         | No            | Fork: trajectory stored with session data        |

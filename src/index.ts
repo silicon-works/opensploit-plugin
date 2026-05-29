@@ -11,8 +11,6 @@ import { createUpdateEngagementStateTool, createReadEngagementStateTool } from "
 import { createBrowserHeadedTool } from "./tools/browser-headed.js"
 import { createHostsTool } from "./tools/hosts.js"
 import { createToolRegistrySearchTool } from "./tools/tool-registry-search.js"
-import { createPatternSearchTool } from "./tools/pattern-search.js"
-import { createSavePatternTool } from "./tools/save-pattern.js"
 import { systemTransformHook } from "./hooks/system-transform.js"
 import { toolBeforeHook } from "./hooks/tool-before.js"
 import { permissionHook } from "./hooks/permission.js"
@@ -63,8 +61,6 @@ const OpenSploitPlugin: Plugin = async (ctx, options) => {
       browser_headed_mode: createBrowserHeadedTool(),
       hosts: createHostsTool(),
       tool_registry_search: createToolRegistrySearchTool(),
-      pattern_search: createPatternSearchTool(),
-      save_pattern: createSavePatternTool(),
     },
 
     event: eventHookWithUltrasploit,

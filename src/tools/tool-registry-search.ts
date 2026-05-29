@@ -17,12 +17,7 @@ import * as SessionDirectory from "../session/directory"
 import { readdirSync, statSync, readFileSync, existsSync } from "fs"
 import {
   updateSearchContext,
-  getToolContext,
-  unifiedSearch,
-  formatUnifiedResults,
   type SearchResult,
-  type ScoredTool,
-  type SearchContext,
 } from "../memory/index"
 import {
   importFromLance,
@@ -1638,45 +1633,6 @@ export function createToolRegistrySearchTool() {
       // gotchas, and usage_patterns per tool — the operational contract
       // tool-runner needs once it has a specific tool in mind.
       let output = formatOutput(searchResult, verbose)
-
-      // Phase 5: Unified Search with experiences and insights
-      try {
-        const toolContext = getToolContext(ctx.sessionID)
-        const scoredToolsForUnified: ScoredTool[] = scoredResults.map((sr) => {
-          const fullResult = results.find((r) => r.tool === sr.tool)
-          return {
-            id: sr.tool,
-            name: fullResult?.name ?? sr.tool,
-            score: sr.score,
-            description: sr.description,
-            phases: fullResult?.phases,
-            capabilities: fullResult?.capabilities,
-            suggestedMethod: sr.suggestedMethod,
-            routing: fullResult?.routing
-              ? {
-                  use_for: fullResult.routing.use_for,
-                  triggers: fullResult.routing.triggers,
-                  never_use_for: fullResult.routing.never_use_for,
-                }
-              : undefined,
-          }
-        })
-
-        const searchContext: SearchContext = {
-          phase: toolContext?.currentPhase ?? phase,
-          toolsTried: toolContext?.toolsTried,
-          recentSuccesses: toolContext?.recentSuccesses,
-        }
-
-        const unifiedResult = await unifiedSearch(query, scoredToolsForUnified, searchContext, explain)
-
-        const memoryOutput = formatUnifiedResults(unifiedResult)
-        if (memoryOutput.trim()) {
-          output += "\n" + memoryOutput
-        }
-      } catch (error) {
-        log.warn("unified search failed, returning tool-only results", { error: String(error) })
-      }
 
       // Cache results in engagement state for cross-agent dedup (RC6)
       try {

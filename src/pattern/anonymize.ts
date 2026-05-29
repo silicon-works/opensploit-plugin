@@ -20,7 +20,6 @@
  */
 
 import { createLog } from "../util/log"
-import type { AttackPattern, AttackPhase } from "../memory/schema"
 
 const log = createLog("pattern.anonymize")
 
@@ -225,81 +224,6 @@ export function anonymizeText(text: string, options: AnonymizeOptions = {}): str
 }
 
 // =============================================================================
-// Pattern Anonymization
-// =============================================================================
-
-/**
- * Anonymize an attack pattern
- * Doc 13 §anonymizePattern (lines 853-873)
- *
- * Removes PII from all text fields and removes session reference.
- * Returns a new pattern object (does not mutate input).
- */
-export function anonymizePattern(pattern: AttackPattern): AttackPattern {
-  log.debug("anonymizing pattern", { patternId: pattern.id })
-
-  // Create deep clone to avoid mutating original
-  const anonymized: AttackPattern = JSON.parse(JSON.stringify(pattern))
-
-  // Shared options for consistent anonymization across fields
-  const options: AnonymizeOptions = {
-    enabled: true,
-    ipMapping: new Map(),
-    hostnameMapping: new Map(),
-    usernameMapping: new Map(),
-    ipCounter: 1,
-    hostCounter: 1,
-    userCounter: 1,
-  }
-
-  // Remove session reference
-  anonymized.metadata.session_id = undefined
-  anonymized.metadata.anonymized = true
-
-  // Anonymize vulnerability description
-  if (anonymized.vulnerability.description) {
-    anonymized.vulnerability.description = anonymizeText(anonymized.vulnerability.description, options)
-  }
-
-  // Anonymize methodology
-  if (anonymized.methodology.summary) {
-    anonymized.methodology.summary = anonymizeText(anonymized.methodology.summary, options)
-  }
-
-  // Anonymize key insights
-  if (anonymized.methodology.key_insights) {
-    anonymized.methodology.key_insights = anonymized.methodology.key_insights.map((insight) =>
-      anonymizeText(insight, options)
-    )
-  }
-
-  // Anonymize phases
-  if (anonymized.methodology.phases) {
-    anonymized.methodology.phases = anonymized.methodology.phases.map((phase): AttackPhase => ({
-      ...phase,
-      action: anonymizeText(phase.action, options),
-      result: anonymizeText(phase.result, options),
-    }))
-  }
-
-  // Anonymize target profile characteristics (might contain IPs/hostnames in descriptions)
-  if (anonymized.target_profile.characteristics) {
-    anonymized.target_profile.characteristics = anonymized.target_profile.characteristics.map((char) =>
-      anonymizeText(char, options)
-    )
-  }
-
-  log.debug("anonymization complete", {
-    patternId: pattern.id,
-    ipsReplaced: options.ipMapping?.size ?? 0,
-    hostsReplaced: options.hostnameMapping?.size ?? 0,
-    usersReplaced: options.usernameMapping?.size ?? 0,
-  })
-
-  return anonymized
-}
-
-// =============================================================================
 // Utility Functions
 // =============================================================================
 
@@ -341,43 +265,4 @@ export function containsSensitiveData(text: string): boolean {
   }
 
   return false
-}
-
-/**
- * Get anonymization statistics for a pattern
- */
-export function getAnonymizationStats(original: AttackPattern, anonymized: AttackPattern): {
-  fieldsModified: string[]
-  sensitiveDataRemoved: boolean
-} {
-  const fieldsModified: string[] = []
-
-  if (original.vulnerability.description !== anonymized.vulnerability.description) {
-    fieldsModified.push("vulnerability.description")
-  }
-  if (original.methodology.summary !== anonymized.methodology.summary) {
-    fieldsModified.push("methodology.summary")
-  }
-  if (JSON.stringify(original.methodology.key_insights) !== JSON.stringify(anonymized.methodology.key_insights)) {
-    fieldsModified.push("methodology.key_insights")
-  }
-  if (JSON.stringify(original.methodology.phases) !== JSON.stringify(anonymized.methodology.phases)) {
-    fieldsModified.push("methodology.phases")
-  }
-  if (original.metadata.session_id !== anonymized.metadata.session_id) {
-    fieldsModified.push("metadata.session_id")
-  }
-
-  // Check if anonymized version still contains sensitive data
-  const allText = [
-    anonymized.vulnerability.description,
-    anonymized.methodology.summary,
-    ...(anonymized.methodology.key_insights ?? []),
-    ...(anonymized.methodology.phases?.map((p) => `${p.action} ${p.result}`) ?? []),
-  ].join(" ")
-
-  return {
-    fieldsModified,
-    sensitiveDataRemoved: !containsSensitiveData(allText),
-  }
 }

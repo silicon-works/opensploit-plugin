@@ -160,8 +160,6 @@ describe("stderr pollution (subprocess-isolated)", () => {
       await import("./src/tools/browser-headed");
       await import("./src/tools/hosts");
       await import("./src/tools/output-store");
-      await import("./src/tools/pattern-search");
-      await import("./src/tools/save-pattern");
       await import("./src/container/manager");
       await import("./src/agents/index");
       console.log("OK");
@@ -451,8 +449,6 @@ describe("plugin structure", () => {
       "browser_headed_mode",
       "hosts",
       "tool_registry_search",
-      "pattern_search",
-      "save_pattern",
     ]
 
     for (const toolName of expectedTools) {
