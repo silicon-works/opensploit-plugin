@@ -6,13 +6,17 @@ OpenSploit turns OpenCode into a penetration testing platform. It provides pente
 
 ## What it provides
 
-**10 pentest agents** — Master orchestrator + 8 specialized sub-agents (recon, enum, exploit, post-exploitation, reporting, research, build, captcha). Each follows the TVAR reasoning framework and delegates work through a hierarchical agent system.
+**11 pentest agents** — Master orchestrator + 10 specialized sub-agents (recon, enum, exploit, post-exploitation, reporting, research, build, captcha, validator, tool-runner). Each follows the TVAR reasoning framework and delegates work through a hierarchical agent system.
 
-**9 custom tools** — MCP tool invocation (Docker containers), tool registry search (RAG), engagement state management, output store, hosts management, browser VNC mode, pattern search/save.
+**13 custom tools** — security tool invocation (`mcp_tool`, `cli_in_container`, plus a detach trio for held processes), tool registry search (RAG), engagement state read/write, hosts management, browser VNC mode, and the validated-engagement memory surface (`save_solve`, `solve_search`, `save_validation_failure`).
 
-**6 hooks** — Live engagement state injection, session path rewriting, ultrasploit auto-approve, compaction context preservation, trajectory recording, chat message filtering.
+**7 hooks** — Live engagement state injection, session path rewriting, ultrasploit auto-approve, compaction context preservation, trajectory recording, chat-message filtering, and chat-messages transformation.
 
 **TUI features** — OpenSploit logo, rainbow "ultrasploit" text, sidebar indicator, terminal title override, slash commands.
+
+## Validated-engagement memory (Doc 36)
+
+After a successful engagement, OpenSploit auto-spawns a hidden `pentest/validator` sub-agent that re-runs the procedure against the target to verify each reported step actually reproduces the objective, then saves a concise canonical solve-doc into a LanceDB store. Future engagements call `solve_search` to retrieve relevant prior solves and adapt them. Failed re-validations are recorded separately in a queryable audit table — useful both as a reliability flag on the original report and as a negative-label training signal.
 
 ## Install
 
@@ -72,7 +76,7 @@ To test with OpenCode:
 
 ```bash
 # In your opencode project
-echo '{ "plugin": ["file:///path/to/opensploit-plugin/src/index.ts"] }' > .opencode/opencode.jsonc
+echo '{ "plugin": ["file:///path/to/opensploit-plugin"] }' > .opencode/opencode.jsonc
 bun dev
 ```
 
@@ -85,8 +89,8 @@ src/
   agents/           — Agent definitions + prompt files
   tools/            — Custom tools (mcp_tool, registry search, etc.)
   hooks/            — Hook implementations (state injection, path rewriting, etc.)
-  memory/           — LanceDB vector search for tool/pattern learning
-  pattern/          — Attack pattern capture and search
+  memory/           — LanceDB: tool registry + validated solve-doc store (Doc 36)
+  pattern/          — Anonymization utility (anonymizeText, containsSensitiveData)
   container/        — Docker container lifecycle management
   session/          — Session hierarchy and directory management
   training/         — Trajectory recording
