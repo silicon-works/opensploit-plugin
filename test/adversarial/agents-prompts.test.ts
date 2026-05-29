@@ -209,7 +209,7 @@ describe("agent config: permission gaps", () => {
     }
   })
 
-  test("all 10 agents are present", () => {
+  test("all 11 agents are present", () => {
     const expected = [
       "pentest",
       "pentest/recon",
@@ -221,11 +221,12 @@ describe("agent config: permission gaps", () => {
       "pentest/build",
       "pentest/captcha",
       "pentest/tool-runner",
+      "pentest/validator",
     ]
     for (const name of expected) {
       expect(agents[name]).toBeDefined()
     }
-    expect(Object.keys(agents).length).toBe(10)
+    expect(Object.keys(agents).length).toBe(11)
   })
 
   test("17. agent names are case-sensitive — 'pentest/RECON' does not exist", () => {

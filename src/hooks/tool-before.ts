@@ -43,6 +43,17 @@ export async function toolBeforeHook(
           output.args.path = translated
         }
       }
+      // glob's `pattern` arg is itself a path-glob (e.g. /session/**/*.py) and
+      // needs the same translation, or `/session/...` globs silently match
+      // nothing on the host. (grep's `pattern` is a search REGEX, not a path —
+      // its directory comes in via `path`, handled above — so leave it alone.)
+      if (tool === "glob" && output.args?.pattern && typeof output.args.pattern === "string") {
+        const translated = translateSessionPath(output.args.pattern, sessionID)
+        if (translated !== output.args.pattern) {
+          log.info("translated session path", { tool, original: output.args.pattern, translated })
+          output.args.pattern = translated
+        }
+      }
     }
 
     // -------------------------------------------------------------------------

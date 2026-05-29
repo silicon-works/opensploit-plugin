@@ -196,6 +196,26 @@ export function loadAgents(): Record<string, AgentConfig> {
       },
     },
 
+    "pentest/validator": {
+      mode: "subagent",
+      color: "#8e44ad",
+      description:
+        "Validation re-run — reproduces a solved engagement to confirm the steps and capture a clean solve-doc",
+      // Reuses the FULL master orchestration (base + pentest.txt) so it can
+      // drive the whole procedure, then a validation preamble (validator.txt)
+      // reframes the goal to reproduce-and-capture and forbids nesting.
+      prompt:
+        base + "\n\n" + readPrompt("pentest.txt") + "\n\n" + readPrompt("pentest/validator.txt"),
+      temperature: 0.2,
+      hidden: true,
+      // Can spawn phase agents to re-run the procedure, but NEVER another
+      // validator (belt-and-suspenders alongside the prompt guard).
+      permission: {
+        ...pentestPermission,
+        task: { "*": "deny" as const, "pentest/*": "allow" as const, "pentest/validator": "deny" as const },
+      },
+    },
+
     "pentest/research": {
       mode: "subagent",
       color: "#1abc9c",

@@ -160,6 +160,8 @@ describe("stderr pollution (subprocess-isolated)", () => {
       await import("./src/tools/browser-headed");
       await import("./src/tools/hosts");
       await import("./src/tools/output-store");
+      await import("./src/tools/save-solve");
+      await import("./src/tools/solve-search");
       await import("./src/container/manager");
       await import("./src/agents/index");
       console.log("OK");
@@ -449,6 +451,8 @@ describe("plugin structure", () => {
       "browser_headed_mode",
       "hosts",
       "tool_registry_search",
+      "save_solve",
+      "solve_search",
     ]
 
     for (const toolName of expectedTools) {

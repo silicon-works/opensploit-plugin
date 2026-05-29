@@ -11,6 +11,9 @@ import { createUpdateEngagementStateTool, createReadEngagementStateTool } from "
 import { createBrowserHeadedTool } from "./tools/browser-headed.js"
 import { createHostsTool } from "./tools/hosts.js"
 import { createToolRegistrySearchTool } from "./tools/tool-registry-search.js"
+import { createSaveSolveTool } from "./tools/save-solve.js"
+import { createSaveValidationFailureTool } from "./tools/save-validation-failure.js"
+import { createSolveSearchTool } from "./tools/solve-search.js"
 import { systemTransformHook } from "./hooks/system-transform.js"
 import { toolBeforeHook } from "./hooks/tool-before.js"
 import { permissionHook } from "./hooks/permission.js"
@@ -61,6 +64,9 @@ const OpenSploitPlugin: Plugin = async (ctx, options) => {
       browser_headed_mode: createBrowserHeadedTool(),
       hosts: createHostsTool(),
       tool_registry_search: createToolRegistrySearchTool(),
+      save_solve: createSaveSolveTool(),
+      save_validation_failure: createSaveValidationFailureTool(),
+      solve_search: createSolveSearchTool(),
     },
 
     event: eventHookWithUltrasploit,

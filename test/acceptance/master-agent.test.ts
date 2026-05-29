@@ -712,8 +712,8 @@ describe("Security Integration (prompt-level)", () => {
 // =========================================================================
 
 describe("Sub-Agent Completeness", () => {
-  test("exactly 10 agents total (1 master + 9 sub-agents)", () => {
-    expect(Object.keys(agents).length).toBe(10)
+  test("exactly 11 agents total (1 master + 10 sub-agents)", () => {
+    expect(Object.keys(agents).length).toBe(11)
   })
 
   test("all expected agents present by name", () => {
