@@ -1,10 +1,22 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
   "name": "@opensploit/core",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Autonomous penetration testing plugin for OpenCode",
   "type": "module",
   "license": "MIT",
+  "keywords": [
+    "opensploit",
+    "pentest",
+    "penetration-testing",
+    "security",
+    "mcp",
+    "opencode",
+    "plugin",
+    "ai-agent"
+  ],
+  "bugs": "https://github.com/silicon-works/opensploit-plugin/issues",
+  "homepage": "https://opensploit.ai",
   "publishConfig": {
     "access": "public"
   },
