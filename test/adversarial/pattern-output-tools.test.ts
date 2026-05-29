@@ -1,5 +1,5 @@
 /**
- * ADVERSARIAL TESTS for pattern-search, save-pattern, and read-tool-output tools
+ * ADVERSARIAL TESTS for read-tool-output and output-store
  *
  * Goal: Find real bugs by probing edge cases, malformed inputs, missing data,
  * and boundary conditions in the tool layer that sits above the backends.
@@ -18,62 +18,14 @@
  *   - Test: "18. outputId with path traversal" — expects rejection
  *   - File: src/tools/output-store.ts (sanitizeId function)
  *
- * BUG 2 [HIGH] pattern-search has no try/catch — backend errors crash the tool (CONFIRMED)
- *   - If searchPatterns() throws (not returns error), the error propagates unhandled
- *   - If searchPatterns() returns null, results.length throws TypeError
- *   - If formatPatternResults() throws, metadata() is never called
- *   - Impact: Tool errors crash the plugin instead of returning error messages
- *   - Tests: "6b. null return", "6c. throws", "metadata when format crashes"
- *   - File: src/tools/pattern-search.ts (execute function, line 101)
- *
- * BUG 3 [HIGH] save-pattern has no try/catch — backend errors crash the tool (CONFIRMED)
- *   - If capturePattern() throws (not returns CaptureResult), error propagates
- *   - Impact: Unexpected backend failures crash the tool
- *   - Test: "14. capturePattern throws"
- *   - File: src/tools/save-pattern.ts (execute function, line 48)
- *
- * BUG 4 [MEDIUM] save-pattern crashes on null key_insights from backend (CONFIRMED)
- *   - pattern.methodology.key_insights.map() throws TypeError if key_insights is null
- *   - The || ["- None recorded"] fallback is unreachable (null.map throws first)
- *   - Impact: If backend returns malformed pattern, save-pattern crashes
- *   - Fix: Use (pattern.methodology.key_insights ?? []).map(...)
- *   - Test: "17b. pattern with null key_insights"
- *   - File: src/tools/save-pattern.ts line 85
- *
- * BUG 5 [MEDIUM] pattern-search limit has no min/max validation (CONFIRMED)
- *   - z.number().optional().default(5) has no .positive() or .max()
- *   - limit=-5, limit=0, limit=10000 all pass through to LanceDB
- *   - LanceDB behavior with negative limit is undefined
- *   - Impact: Negative limit causes undefined backend behavior
- *   - Tests: "4a. limit=0", "4b. limit=-5", "4c. limit=10000"
- *   - File: src/tools/pattern-search.ts line 96-98
- *
- * BUG 6 [MEDIUM] read-tool-output: negative limit silently drops records (CONFIRMED)
+ * BUG 2 [MEDIUM] read-tool-output: negative limit silently drops records (CONFIRMED)
  *   - limit=-1 → slice(0, -1) removes the LAST record
  *   - No error, no warning — returns wrong results silently
  *   - Already documented in output-store.test.ts BUG 7b, also affects tool layer
  *   - Test: "25c. negative limit — BUG: slice(0, -1) drops records silently"
  *   - File: src/tools/output-store.ts (query function, line 375)
  *
- * BUG 7 [LOW] VALID_OBJECTIVES is dead code (CONFIRMED)
- *   - pattern-search.ts defines VALID_OBJECTIVES const (line 61-67) but never uses it
- *   - The zod schema uses z.string() for objective, not z.enum(VALID_OBJECTIVES)
- *   - Any arbitrary string passes through to the backend
- *   - Impact: No validation on objective parameter; dead code confusion
- *   - Test: "arbitrary objective string passes through"
- *   - File: src/tools/pattern-search.ts lines 61-67, 93-94
- *
- * BUG 8 [LOW] pattern-search metadata.top_similarity is undefined for empty results (CONFIRMED)
- *   - When searchPatterns returns [], results[0]?.similarity is undefined
- *   - metadata.top_similarity = undefined rather than 0
- *   - Not a crash, but metadata consumers may expect a number
- *   - Test: "6a. empty array"
- *   - File: src/tools/pattern-search.ts line 144
- *
  * DOCUMENTED BEHAVIOR (not bugs, but surprising):
- *   - zod enum validation for os and engagement_type may not be enforced at execute() time
- *   - Extra fields in target_profile are NOT stripped (passed through to backend)
- *   - formatPatternResults can return 100KB+ strings with no truncation
  *   - Empty string query in read-tool-output is falsy → no filter applied (all records)
  *   - Text search in read-tool-output skips numeric field values entirely
  *   - parseInt("0x50", 10) = 0, so "port:0x50" matches port 0, not port 80
