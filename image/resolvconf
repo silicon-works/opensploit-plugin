@@ -1,0 +1,8 @@
+#!/bin/sh
+# wg-quick and OpenVPN hand a tunnel's DNS to resolvconf: `-a tun0` with nameserver and search lines on stdin when it
+# comes up, `-d tun0` when it goes down. The tunnel's servers go ahead of Docker's own, which still resolve everything
+# else. Docker mounts /etc/resolv.conf, so it's written in place; the watchdog saved Docker's copy at start.
+case $1 in
+-a) { cat; grep -v '^search' /etc/opensploit/resolv.docker; } >/etc/resolv.conf ;;
+-d) cat /etc/opensploit/resolv.docker >/etc/resolv.conf ;;
+esac

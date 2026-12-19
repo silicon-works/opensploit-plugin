@@ -1,0 +1,54 @@
+#!/bin/bash
+# The box's main process, under `docker run --init`. Docker rewrites /etc/hosts and /etc/resolv.conf on every start, so
+# this puts back the engagement's hosts entries, and in VPN mode it brings the tunnel up; the tunnel's DNS goes through
+# the box's resolvconf. When the box is idle it ends, which stops the box. The plugin touches $state/last-command on
+# every command, and sets OPENSPLOIT_VPN to the VPN file it copied into the box.
+set -u
+state=/root/.opensploit              # on the box's volume, so it outlives a stop
+idle=${OPENSPLOIT_IDLE:-1800}        # seconds without commands while no terminal runs anything
+longest=${OPENSPLOIT_LONGEST:-28800} # seconds without commands even while one does
+
+# The tunnel is always tun0, so listeners bind the same way for both kinds of VPN. Its log is $state/vpn.log.
+vpn() {
+  local file=$OPENSPLOIT_VPN peer
+  [ -f "$file" ] || { echo "No VPN file at $file" >>"$state/vpn.log"; return; }
+  case $file in
+  *.ovpn) openvpn --cd "$(dirname "$file")" --config "$file" --dev tun0 >>"$state/vpn.log" 2>&1 & ;;
+  *.conf)
+    # wg-quick names the tunnel after the file, and falls back to wireguard-go when the kernel has no WireGuard module.
+    install -m 600 "$file" /etc/wireguard/tun0.conf
+    wg-quick up tun0 >>"$state/vpn.log" 2>&1 || return
+    for peer in $(wg show tun0 peers); do wg set tun0 peer "$peer" persistent-keepalive 25; done
+    ;;
+  *) echo "Not a VPN file: $file (expected .ovpn or .conf)" >>"$state/vpn.log" ;;
+  esac
+  # Segments sized to the tunnel, for paths that drop the ICMP that would tell the box its MTU.
+  iptables -t mangle -A POSTROUTING -o tun0 -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>>"$state/vpn.log"
+}
+
+# Saves the hosts entries added since Docker wrote the file.
+save_hosts() {
+  grep -vxF -f <(echo "$docker_hosts") /etc/hosts >"$state/hosts.new"
+  (($? < 2)) && mv "$state/hosts.new" "$state/hosts" # 2 is a failed write, as on a full disk
+}
+
+mkdir -p "$state"
+docker_hosts=$(cat /etc/hosts)
+cp /etc/resolv.conf /etc/opensploit/resolv.docker
+[ -f "$state/hosts" ] && cat "$state/hosts" >>/etc/hosts
+[ -n "${OPENSPLOIT_VPN-}" ] && vpn
+touch "$state/last-command" # the box starts for a command
+trap 'save_hosts; exit 0' TERM INT
+
+tick=10
+((idle < 60)) && tick=1 # tests shorten the timers
+while true; do
+  sleep $tick &
+  wait $!
+  save_hosts
+  # A missing file counts as a command now: the model may have cleared the folder.
+  quiet=$((EPOCHSECONDS - $(stat -c %Y "$state/last-command" 2>/dev/null || echo $EPOCHSECONDS)))
+  ((quiet >= longest)) && exit 0
+  # A terminal runs something while its shell has a child: a program, a script, or a job in the background.
+  ((quiet >= idle)) && ! pgrep -P "$(tmux list-panes -a -F '#{pane_pid}' 2>/dev/null | paste -sd,)" &>/dev/null && exit 0
+done

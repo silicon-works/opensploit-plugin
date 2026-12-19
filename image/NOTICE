@@ -1,0 +1,9 @@
+OpenSploit box image, by Silicon Works Ltd.
+
+Built from Kali Linux (https://www.kali.org). Each Kali package keeps its own licence, set out in
+/usr/share/doc/<package>/copyright. Also included: @playwright/cli and Playwright (Apache-2.0), in
+/usr/lib/node_modules. OpenSploit's own files (/usr/local/bin/opensploit-watchdog and /etc/opensploit) are under the
+MIT licence of the OpenSploit plugin.
+
+Tools installed on first use come from Kali, or from the pinned sources listed in /etc/opensploit/not-found.bash, under
+their own licences. The image's software bill of materials is attached to it in the registry.

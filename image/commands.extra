@@ -1,0 +1,13 @@
+msfconsole	metasploit-framework
+msfvenom	metasploit-framework
+msfdb	metasploit-framework
+java	default-jre-headless
+php	php-cli
+vim	vim
+telnet	telnet
+ftp	ftp
+kinit	krb5-user
+unrar	unrar
+proxychains	proxychains4
+x86_64-w64-mingw32-gcc	gcc-mingw-w64-x86-64
+i686-w64-mingw32-gcc	gcc-mingw-w64-i686
