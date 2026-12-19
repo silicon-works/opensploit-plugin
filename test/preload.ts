@@ -8,6 +8,9 @@ delete process.env["OPENSPLOIT_DEBUG"]
 delete process.env["ANTHROPIC_API_KEY"]
 delete process.env["OPENAI_API_KEY"]
 
+// Acceptance tests start boxes from a small image; the try skill uses the real Kali one.
+process.env.OPENSPLOIT_BOX_IMAGE ??= "busybox:1.37"
+
 afterAll(() => {
   // Global cleanup if needed
 })
