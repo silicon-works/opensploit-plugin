@@ -10,9 +10,10 @@ command_not_found_handle() {
   crackmapexec | cme) name=nxc ;;
   esac
   if ! type -P "$name" >/dev/null; then
-    # One install at a time: terminals and sub-agents share the box's package manager. Installs never read the
-    # terminal, which belongs to the command typed.
-    { flock 9 && { _opensploit_recipe "$name" || _opensploit_kali "$name"; }; } 9>/tmp/opensploit-install.lock </dev/null
+    # One install at a time: terminals and sub-agents share the box's package manager, and one that waited finds the
+    # tool installed. Installs never read stdin: it belongs to the command, as in `cat users | kerbrute ...`.
+    { flock 9 && { type -P "$name" >/dev/null || _opensploit_recipe "$name" || _opensploit_kali "$name"; }; } \
+      9>/tmp/opensploit-install.lock </dev/null
     if ! type -P "$name" >/dev/null; then
       echo "bash: $name: command not found" >&2
       return 127
@@ -26,11 +27,13 @@ _opensploit_kali() {
   package=$(awk -F'\t' -v c="$1" '$1 == c { print $2; exit }' /etc/opensploit/commands)
   [ -n "$package" ] || return 1
   echo "opensploit: installing $1 from Kali's $package package" >&2
-  # The box has no package lists until its first install, and Kali's snapshot moves on while a box lives. dpkg prints
-  # hundreds of lines the model would read, so they only show when the install fails.
-  apt-get install -y -qq "$package" &>/tmp/opensploit-install.log ||
-    { apt-get update -qq && apt-get install -y -qq "$package"; } &>/tmp/opensploit-install.log ||
-    { tail -20 /tmp/opensploit-install.log >&2; return 1; }
+  # The box has no package lists until its first install, and Kali's snapshot moves on while a box lives. An install
+  # stopped partway, as by Ctrl-C, leaves dpkg to finish. dpkg prints hundreds of lines the model would read, so they
+  # only show when the install fails.
+  {
+    apt-get install -y -qq "$package" ||
+      { dpkg --configure -a; apt-get update -qq && apt-get install -y -qq "$package"; }
+  } &>/tmp/opensploit-install.log || { tail -20 /tmp/opensploit-install.log >&2; return 1; }
 }
 
 # Tools Kali lacks, from the old OpenSploit tool images, each pinned by version and checksum. A Python tool's own
