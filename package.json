@@ -26,13 +26,7 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./server": "./src/index.ts",
-    "./tui": {
-      "import": "./src/tui.tsx",
-      "config": {
-        "enabled": "true"
-      }
-    }
+    "./server": "./src/index.ts"
   },
   "files": [
     "src",

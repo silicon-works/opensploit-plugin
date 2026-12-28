@@ -1,0 +1,47 @@
+// One Kali box per engagement, named after its root session, with /root on a volume of the same name. The plugin
+// starts boxes but never stops them: the watchdog inside stops an idle box, and the next command starts it again.
+import { $ } from "bun"
+
+// A locally built image can stand in, to try it before it is published.
+const IMAGE =
+  process.env.OPENSPLOIT_BOX_IMAGE ??
+  "ghcr.io/silicon-works/opensploit-box@sha256:853506aebd8c2e7d3e1d5d0d850b0d3038810ab16627d6475f6a613996d2c24e"
+const starting = new Map<string, Promise<string>>() // box starts in flight, by engagement
+
+/** Runs docker, returning its output. */
+async function docker(args: string[]) {
+  const result = await $`docker ${args}`.quiet().nothrow()
+  if (result.exitCode === 0) return result.stdout.toString()
+  throw failed(result.stderr.toString())
+}
+
+/** Every way Docker can fail ends in one error, which the model passes on to you. */
+export function failed(stderr: string) {
+  const reason = stderr.trim().split("\n").at(-1)
+  // The OpenCode service keeps the groups it started with, so a new docker group needs a fresh login and a restart.
+  const hint = /permission denied/i.test(reason ?? "") ? " Log out and back in, then run `opencode service restart`." : ""
+  return new Error(`OpenSploit can't use Docker: ${reason}.${hint} Stop and tell the user.`)
+}
+
+/** The engagement's box, started. Calls made together share one start: Docker reserves a name before the box exists. */
+export function box(root: string) {
+  if (!starting.has(root)) starting.set(root, start(root).finally(() => starting.delete(root)))
+  return starting.get(root)!
+}
+
+async function start(root: string) {
+  const name = `opensploit-${root}`
+  if ((await $`docker start ${name}`.quiet().nothrow()).exitCode === 0) return name
+  const memory = Number(await docker(["info", "--format", "{{.MemTotal}}"]))
+  // Tests mark their boxes and volumes, to remove them after.
+  const test = process.env.OPENSPLOIT_TEST_ID ? `opensploit.test=${process.env.OPENSPLOIT_TEST_ID}` : undefined
+  await docker([
+    "run", "-d", "--name", name, "--init", "--network", "host",
+    // Chromium needs the larger /dev/shm. Half the memory leaves this computer room to work.
+    "--shm-size=1g", "--pids-limit=4096", `--memory=${Math.floor(memory / 2)}`, "--security-opt", "no-new-privileges",
+    "--mount", `type=volume,src=${name},dst=/root${test ? `,volume-label=${test}` : ""}`,
+    ...(test ? ["--label", test] : []),
+    IMAGE,
+  ])
+  return name
+}

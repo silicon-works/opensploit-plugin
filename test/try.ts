@@ -25,7 +25,8 @@ const key = login && JSON.parse(login.value).key
 if (login && !key && provider !== "claude-agent") throw new Error(`Your ${provider} login is a sign-in, not an API key, so it can't reach the sandbox.`)
 if (key) process.env.OPENSPLOIT_KEY = key
 
-const oc = sandbox({ model, ...(key && { providers: { [provider]: { settings: { apiKey: "{env:OPENSPLOIT_KEY}" } } } }) })
+// It opens on OpenSploit, so a task typed straight away runs in the box, never through OpenCode's shell on this machine.
+const oc = sandbox({ model, default_agent: "opensploit", ...(key && { providers: { [provider]: { settings: { apiKey: "{env:OPENSPLOIT_KEY}" } } } }) })
 const tmux = ["tmux", "-L", "opensploit-try"]
 let target: Awaited<ReturnType<typeof lab>> | undefined
 // Ctrl-C or a timeout would end this runner before its `finally`. So it closes OpenCode instead, then reports and cleans up.

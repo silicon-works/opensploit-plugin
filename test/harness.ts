@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 
-// Phase 0 loads the throwaway spike; Phase 2 points this at the real plugin.
-const PLUGIN = join(import.meta.dir, "spike")
+// The package itself, loaded the way an install loads it.
+const PLUGIN = join(import.meta.dir, "..")
 
 /** One model turn: text ends the turn; tool calls run, then the model gets another turn. */
 export type Step = string | { tool: string; input: Record<string, unknown> }[]
@@ -72,9 +72,12 @@ export function sandbox(config: Record<string, unknown>) {
   return {
     project,
     env,
-    /** Runs one prompt headless, as `opencode run` does. A set title saves the model call that would make one. */
-    run: (prompt: string, options: { auto?: boolean } = {}) =>
-      opencode(["run", "--standalone", "--title", "test", ...(options.auto ? ["--auto"] : []), prompt]),
+    /**
+     * Runs one prompt headless, as `opencode run` does, on the OpenSploit agent unless another is given. A set title saves
+     * the model call that would make one.
+     */
+    run: (prompt: string, options: { auto?: boolean; agent?: string } = {}) =>
+      opencode(["run", "--standalone", "--title", "test", "--agent", options.agent ?? "opensploit", ...(options.auto ? ["--auto"] : []), prompt]),
     /** The newest session as OpenCode stored it: messages, parts and token counts. */
     async export() {
       const [session] = await opencode(["session", "list", "--standalone", "--format", "json", "-n", "1"]).json()
@@ -84,6 +87,7 @@ export function sandbox(config: Record<string, unknown>) {
     async remove() {
       const boxes = (await $`docker ps -aq --filter label=opensploit.test=${id}`.nothrow().text()).split("\n").filter(Boolean)
       if (boxes.length) await $`docker rm -f ${boxes}`.quiet().nothrow()
+      await $`docker volume prune -af --filter label=opensploit.test=${id}`.quiet().nothrow()
       rmSync(root, { recursive: true, force: true })
     },
   }
