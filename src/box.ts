@@ -1,4 +1,4 @@
-// One Kali box per engagement, named after its root session, with /root on a volume of the same name. The plugin
+// One Kali box per engagement, named after the session that started it, with /root on a volume of the same name. The plugin
 // starts boxes but never stops them: the watchdog inside stops an idle box, and the next command starts it again.
 import { $ } from "bun"
 
@@ -24,13 +24,13 @@ export function failed(stderr: string) {
 }
 
 /** The engagement's box, started. Calls made together share one start: Docker reserves a name before the box exists. */
-export function box(root: string) {
-  if (!starting.has(root)) starting.set(root, start(root).finally(() => starting.delete(root)))
-  return starting.get(root)!
+export function box(id: string) {
+  if (!starting.has(id)) starting.set(id, start(id).finally(() => starting.delete(id)))
+  return starting.get(id)!
 }
 
-async function start(root: string) {
-  const name = `opensploit-${root}`
+async function start(id: string) {
+  const name = `opensploit-${id}`
   if ((await $`docker start ${name}`.quiet().nothrow()).exitCode === 0) return name
   const memory = Number(await docker(["info", "--format", "{{.MemTotal}}"]))
   // Tests mark their boxes and volumes, to remove them after.

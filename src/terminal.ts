@@ -34,9 +34,9 @@ export function run(ctx: any) {
     },
     options: { codemode: false },
     async execute(input: { command: string }, context: any) {
-      const root = await engaged(ctx, context.sessionID)
-      if (!root) throw new Error("run works only in an OpenSploit engagement.")
-      const name = await box(root)
+      const id = await engaged(ctx, context.sessionID)
+      if (!id) throw new Error("run works only in an OpenSploit engagement.")
+      const name = await box(id)
       // Each command keeps the box awake and starts in /root/work, both made again if the model removed them. Docker gives
       // the terminal no size, and tools would cut their lines at 80 columns.
       const command = `stty cols 250 rows 50; mkdir -p /root/.opensploit /root/work; touch /root/.opensploit/last-command; cd /root/work\n${input.command}`

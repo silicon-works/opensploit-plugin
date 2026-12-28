@@ -17,7 +17,7 @@ export function scriptedModel(steps: Step[]) {
     port: 0,
     async fetch(request) {
       requests.push(await request.json())
-      const step = steps[requests.length - 1] ?? "Done."
+      const step = steps.shift() ?? "Done."
       if (typeof step === "string") return reply({ content: step }, "stop")
       const calls = step.map((call, index) => ({
         index,
@@ -73,11 +73,11 @@ export function sandbox(config: Record<string, unknown>) {
     project,
     env,
     /**
-     * Runs one prompt headless, as `opencode run` does, on the OpenSploit agent unless another is given. A set title saves
-     * the model call that would make one.
+     * Runs one prompt headless, as `opencode run` does, on the OpenSploit agent unless another is given, in a fork of the
+     * newest session if asked. A set title saves the model call that would make one.
      */
-    run: (prompt: string, options: { auto?: boolean; agent?: string } = {}) =>
-      opencode(["run", "--standalone", "--title", "test", "--agent", options.agent ?? "opensploit", ...(options.auto ? ["--auto"] : []), prompt]),
+    run: (prompt: string, options: { auto?: boolean; agent?: string; fork?: boolean } = {}) =>
+      opencode(["run", "--standalone", "--title", "test", "--agent", options.agent ?? "opensploit", ...(options.auto ? ["--auto"] : []), ...(options.fork ? ["--continue", "--fork"] : []), prompt]),
     /** The newest session as OpenCode stored it: messages, parts and token counts. */
     async export() {
       const [session] = await opencode(["session", "list", "--standalone", "--format", "json", "-n", "1"]).json()
