@@ -29,10 +29,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends seclists wordli
 COPY apt.conf /etc/apt/apt.conf.d/90opensploit
 
 # The tools used in at least 40% of saved engagements, the Python libraries the model imported most, the browser, the
-# VPN clients and the basics scripts expect. Impacket's examples also go in by their script names, as guides call
-# them, and run with `python`. Boxes fetch their own package lists, so none are kept.
+# VPN clients, ripgrep for the file tools' glob and grep, and the basics scripts expect. Impacket's examples also go in
+# by their script names, as guides call them, and run with `python`. Boxes fetch their own package lists, so none are
+# kept.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates libcap2-bin curl tmux procps iproute2 iptables iputils-ping bind9-dnsutils file unzip git python3-pip python-is-python3 \
+    ca-certificates libcap2-bin curl tmux procps iproute2 iptables iputils-ping bind9-dnsutils file unzip git python3-pip python-is-python3 ripgrep \
     nmap ffuf netcat-traditional john exploitdb openssh-client python3-scapy python3-impacket impacket-scripts \
     python3-requests python3-urllib3 python3-ldap3 python3-paramiko python3-cryptography python3-pycryptodome \
     python3-pypsrp python3-bs4 python3-pil python3-pyasn1 python3-requests-kerberos \
