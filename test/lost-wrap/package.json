@@ -1,0 +1,1 @@
+{ "name": "lost-wrap", "private": true, "type": "module", "exports": { ".": "./index.ts", "./server": "./index.ts" } }

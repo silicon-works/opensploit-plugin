@@ -32,10 +32,10 @@ const tools = (request: any) => request.tools.map((tool: any) => tool.function.n
 test("an engagement works in its own box and never on this computer, and other sessions are left alone", async () => {
   expect((await oc.run("go")).exitCode).toBe(0)
 
-  // Only the box and OpenCode's tools that change nothing on this computer are offered, and only the lead starts
-  // sub-agents.
-  expect(tools(model.requests[0])).toEqual(["question", "run", "send", "skill", "subagent", "webfetch", "websearch"])
-  expect(tools(request("You are a subagent"))).toEqual(["run", "send", "skill", "webfetch", "websearch"])
+  // Only the box, the file tools wrapped to work in it and OpenCode's tools that change nothing on this computer are
+  // offered, and only the lead starts sub-agents.
+  expect(tools(model.requests[0])).toEqual(["edit", "glob", "grep", "question", "read", "run", "send", "skill", "subagent", "webfetch", "websearch", "write"])
+  expect(tools(request("You are a subagent"))).toEqual(["edit", "glob", "grep", "read", "run", "send", "skill", "webfetch", "websearch", "write"])
   // Nor is the model told about tools it can't use.
   expect(request("# Code Mode")).toBeUndefined()
 
@@ -45,6 +45,7 @@ test("an engagement works in its own box and never on this computer, and other s
   expect(seen).toContain("/root/work")
   expect(seen).toMatch(/<data>.*\[\d+ bytes cut; the whole output is in \/root\/log\/\d\.out\].*4999\\n5000\\n<\/data>\\nCommand \d, exit code 0\./)
   expect(seen).not.toContain(secret)
+  expect(seen).toContain("File not found: /root/work/secret.txt")
   // The sub-agent's result reaches the lead as data.
   const result = 'background-result kind=\\"subagent\\" sessionID'
   expect(JSON.stringify(request(result).messages)).toContain(`<data>\\n<${result}`)
@@ -63,4 +64,7 @@ test("an engagement works in its own box and never on this computer, and other s
   expect(plain).toContain("shell")
   expect(plain).not.toContain("run")
   expect(plain).not.toContain("send")
+  const read = request("A plain session.").tools.find((tool: any) => tool.function.name === "read").function
+  expect(read.description).not.toContain("OpenSploit")
+  expect(read.parameters.properties.host).toBeUndefined()
 }, 300_000)

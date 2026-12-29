@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 
 // The package itself, loaded the way an install loads it.
-const PLUGIN = join(import.meta.dir, "..")
+export const PLUGIN = join(import.meta.dir, "..")
 
 /** One model turn: text ends the turn; tool calls run, then the model gets another turn. */
 export type Step = string | { tool: string; input: Record<string, unknown> }[]
@@ -39,7 +39,8 @@ export function scriptedModel(steps: Step[]) {
         scripted: {
           package: "@opencode/ai/providers/openai-compatible",
           settings: { baseURL: `http://127.0.0.1:${server.port}/v1`, apiKey: "test" },
-          models: { m: {} },
+          // V2 has GPT models change files with patch instead of edit and write.
+          models: { m: {}, "gpt-5": {} },
         },
       },
     },

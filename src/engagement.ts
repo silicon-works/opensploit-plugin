@@ -3,11 +3,16 @@
 // fork carries on in the box its conversation used.
 export const AGENT = "opensploit"
 
-// What an engagement is offered: the box, and OpenCode's tools that change nothing on your computer. The rest is left
-// out, and V2 refuses calls to tools a request doesn't offer. Your own permission settings decide whether these ask,
-// and by default V2 lets web fetches through. Until the wall checks them, they can reach any address, your own network
-// included.
-const OFFERED = ["run", "send", "question", "subagent", "skill", "webfetch", "websearch"]
+// OpenCode's file tools, wrapped to work on the box's files. The wrap adds this note to a tool's description, and every
+// request checks it, as V2 rebuilds its tools whenever they change.
+export const FILES = ["read", "write", "edit", "patch", "glob", "grep"]
+export const NOTE = "\n\nIn an OpenSploit engagement, this works on the files in the Kali box, where relative paths start in /root/work and ~ is /root."
+
+// What an engagement is offered: the box, the wrapped file tools, and OpenCode's tools that change nothing on your
+// computer. The rest is left out, and V2 refuses calls to tools a request doesn't offer. Your own permission settings
+// decide whether these ask, but the box's files never ask, though a deny in your settings still blocks them. By default
+// V2 lets web fetches through. Until the wall checks them, they can reach any address, your own network included.
+const OFFERED = ["run", "send", "question", "subagent", "skill", "webfetch", "websearch", ...FILES]
 
 /** The engagement's box id, which is the id of the session that started it, or undefined for any other session. */
 export async function engaged(ctx: any, sessionID: string): Promise<string | undefined> {
@@ -40,23 +45,44 @@ async function hold(ctx: any, session: any, box: string) {
 
 // The data can't close its own tag, whatever its case or spacing.
 export const data = (text: string) => `<data>\n${text.replace(/<(?=\s*\/\s*data)/gi, "&lt;")}\n</data>`
+const asData = (parts: any[]) => parts.map((part) => (part.type === "text" ? { ...part, text: data(part.text) } : part))
+// A tool's result as V2 hands it to the model: one text, parts when there are images or several, or an error, whose
+// message can quote a file, as edit's does when the text to replace nearly matches.
+function asResult(result: any) {
+  const { type, value } = result
+  if (type === "text") return { type, value: data(String(value)) }
+  if (type === "content") return { type, value: asData(value) }
+  if (type === "error" && typeof value?.error?.message === "string")
+    return { type, value: { ...value, error: { ...value.error, message: data(value.error.message) }, content: asData(value.content ?? []) } }
+  return result
+}
+// Results that aren't a target's words: your answers and skills. run and send tag their own output.
+const UNTAGGED = ["question", "skill", "run", "send"]
 
 /**
- * Context hook: an engagement is offered only what is above, and its sub-agents' results reach the lead as data, as
- * their text may carry a target's words. Other sessions get everything but run and send, and our agent gets nothing in
- * a session never tagged, as when it is the default agent of a headless run.
+ * Context hook: an engagement is offered only what is above, and a file tool only while its wrap holds. Its tools' and
+ * sub-agents' results reach the model as data, as they may carry a target's words. Other sessions get everything but
+ * run and send, with OpenCode's file tools as they were, and our agent gets nothing in a session never tagged, as when
+ * it is the default agent of a headless run.
  */
-export async function offer(ctx: any, event: { sessionID: string; agent: string; tools: Record<string, unknown>; messages: any[] }) {
+export async function offer(ctx: any, event: { sessionID: string; agent: string; tools: Record<string, any>; messages: any[] }) {
   const engagement = await engaged(ctx, event.sessionID)
   // Only the lead starts sub-agents, though V2 lets them start their own.
   const sub = engagement && (await ctx.session.get({ sessionID: event.sessionID })).parentID
-  for (const name of Object.keys(event.tools))
-    if (engagement ? !OFFERED.includes(name) || (sub && name === "subagent") : name === "run" || name === "send" || event.agent === AGENT)
+  for (const [name, tool] of Object.entries(event.tools)) {
+    const lost = FILES.includes(name) && !tool.description?.includes(NOTE)
+    if (engagement ? !OFFERED.includes(name) || lost || (sub && name === "subagent") : name === "run" || name === "send" || event.agent === AGENT)
       delete event.tools[name]
+    else if (!engagement && FILES.includes(name)) {
+      tool.description = tool.description?.replace(NOTE, "")
+      delete tool.input?.properties?.host
+    }
+  }
   // Copies, as the messages may be the ones V2 keeps, and wrapping those would wrap them again on the next request.
   if (engagement)
     event.messages.forEach((message, i) => {
-      if (message.metadata?.source === "subagent")
-        event.messages[i] = { ...message, content: message.content.map((part: any) => (part.type === "text" ? { ...part, text: data(part.text) } : part)) }
+      if (message.metadata?.source === "subagent") event.messages[i] = { ...message, content: asData(message.content) }
+      else if (message.role === "tool")
+        event.messages[i] = { ...message, content: message.content.map((part: any) => (part.type === "tool-result" && !UNTAGGED.includes(part.name) ? { ...part, result: asResult(part.result) } : part)) }
     })
 }
