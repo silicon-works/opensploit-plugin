@@ -7,7 +7,7 @@ import { sandbox, scriptedModel } from "../harness"
 const steps = [
   // A model may name any tool, offered or not.
   [
-    { tool: "run", input: { command: "grep PRETTY /etc/os-release; pwd; seq 1 500" } },
+    { tool: "run", input: { command: "grep PRETTY /etc/os-release; pwd; seq 1 5000" } },
     // Called with the first, so both share one box start.
     { tool: "run", input: { command: "echo second | tee second.txt" } },
     { tool: "read", input: { path: "secret.txt" } },
@@ -25,9 +25,8 @@ afterAll(async () => {
   await oc.remove()
 })
 
-// The lead and its sub-agent call the model at the same time, so requests are found by what they hold. V2 starts a
-// sub-agent's first message with "You are a subagent".
-const request = (text: string) => model.requests.find((request) => JSON.stringify(request.messages).includes(text))
+// V2 starts a sub-agent's first message with "You are a subagent".
+const request = model.request
 const tools = (request: any) => request.tools.map((tool: any) => tool.function.name)
 
 test("an engagement works in its own box and never on this computer, and other sessions are left alone", async () => {
@@ -35,8 +34,8 @@ test("an engagement works in its own box and never on this computer, and other s
 
   // Only the box and OpenCode's tools that change nothing on this computer are offered, and only the lead starts
   // sub-agents.
-  expect(tools(model.requests[0])).toEqual(["question", "run", "skill", "subagent", "webfetch", "websearch"])
-  expect(tools(request("You are a subagent"))).toEqual(["run", "skill", "webfetch", "websearch"])
+  expect(tools(model.requests[0])).toEqual(["question", "run", "send", "skill", "subagent", "webfetch", "websearch"])
+  expect(tools(request("You are a subagent"))).toEqual(["run", "send", "skill", "webfetch", "websearch"])
   // Nor is the model told about tools it can't use.
   expect(request("# Code Mode")).toBeUndefined()
 
@@ -44,10 +43,13 @@ test("an engagement works in its own box and never on this computer, and other s
   expect(seen).toContain("second")
   expect(seen).toContain("Kali GNU/Linux")
   expect(seen).toContain("/root/work")
-  expect(seen).toMatch(/<data>.*\[\d+ lines cut\].*499\\n500\\n<\/data>\\nexit code 0/)
+  expect(seen).toMatch(/<data>.*\[\d+ bytes cut; the whole output is in \/root\/log\/\d\.out\].*4999\\n5000\\n<\/data>\\nCommand \d, exit code 0\./)
   expect(seen).not.toContain(secret)
+  // The sub-agent's result reaches the lead as data.
+  const result = 'background-result kind=\\"subagent\\" sessionID'
+  expect(JSON.stringify(request(result).messages)).toContain(`<data>\\n<${result}`)
 
-  const box = (await $`docker ps -q --filter label=opensploit.test=${oc.env.OPENSPLOIT_TEST_ID}`.text()).trim()
+  const box = await oc.box()
   expect((await $`docker exec ${box} ls /root/.opensploit/last-command`.quiet().nothrow()).exitCode).toBe(0)
 
   // A fork carries on in the same box, with the files its conversation made.
@@ -60,4 +62,5 @@ test("an engagement works in its own box and never on this computer, and other s
   const plain = tools(request("A plain session."))
   expect(plain).toContain("shell")
   expect(plain).not.toContain("run")
+  expect(plain).not.toContain("send")
 }, 300_000)

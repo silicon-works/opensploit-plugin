@@ -23,6 +23,9 @@ export function failed(stderr: string) {
   return new Error(`OpenSploit can't use Docker: ${reason}.${hint} Stop and tell the user.`)
 }
 
+/** The engagement's box's name, which its volume shares. */
+export const boxName = (id: string) => `opensploit-${id}`
+
 /** The engagement's box, started. Calls made together share one start: Docker reserves a name before the box exists. */
 export function box(id: string) {
   if (!starting.has(id)) starting.set(id, start(id).finally(() => starting.delete(id)))
@@ -30,7 +33,7 @@ export function box(id: string) {
 }
 
 async function start(id: string) {
-  const name = `opensploit-${id}`
+  const name = boxName(id)
   if ((await $`docker start ${name}`.quiet().nothrow()).exitCode === 0) return name
   const memory = Number(await docker(["info", "--format", "{{.MemTotal}}"]))
   // Tests mark their boxes and volumes, to remove them after.

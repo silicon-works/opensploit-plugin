@@ -7,7 +7,7 @@ export const AGENT = "opensploit"
 // out, and V2 refuses calls to tools a request doesn't offer. Your own permission settings decide whether these ask,
 // and by default V2 lets web fetches through. Until the wall checks them, they can reach any address, your own network
 // included.
-const OFFERED = ["run", "question", "subagent", "skill", "webfetch", "websearch"]
+const OFFERED = ["run", "send", "question", "subagent", "skill", "webfetch", "websearch"]
 
 /** The engagement's box id, which is the id of the session that started it, or undefined for any other session. */
 export async function engaged(ctx: any, sessionID: string): Promise<string | undefined> {
@@ -38,12 +38,25 @@ async function hold(ctx: any, session: any, box: string) {
   })
 }
 
+// The data can't close its own tag, whatever its case or spacing.
+export const data = (text: string) => `<data>\n${text.replace(/<(?=\s*\/\s*data)/gi, "&lt;")}\n</data>`
+
 /**
- * Context hook: an engagement is offered only what is above. Other sessions get everything but run, and our agent gets
- * nothing in a session never tagged, as when it is the default agent of a headless run.
+ * Context hook: an engagement is offered only what is above, and its sub-agents' results reach the lead as data, as
+ * their text may carry a target's words. Other sessions get everything but run and send, and our agent gets nothing in
+ * a session never tagged, as when it is the default agent of a headless run.
  */
-export async function offer(ctx: any, event: { sessionID: string; agent: string; tools: Record<string, unknown> }) {
+export async function offer(ctx: any, event: { sessionID: string; agent: string; tools: Record<string, unknown>; messages: any[] }) {
   const engagement = await engaged(ctx, event.sessionID)
+  // Only the lead starts sub-agents, though V2 lets them start their own.
+  const sub = engagement && (await ctx.session.get({ sessionID: event.sessionID })).parentID
   for (const name of Object.keys(event.tools))
-    if (engagement ? !OFFERED.includes(name) : name === "run" || event.agent === AGENT) delete event.tools[name]
+    if (engagement ? !OFFERED.includes(name) || (sub && name === "subagent") : name === "run" || name === "send" || event.agent === AGENT)
+      delete event.tools[name]
+  // Copies, as the messages may be the ones V2 keeps, and wrapping those would wrap them again on the next request.
+  if (engagement)
+    event.messages.forEach((message, i) => {
+      if (message.metadata?.source === "subagent")
+        event.messages[i] = { ...message, content: message.content.map((part: any) => (part.type === "text" ? { ...part, text: data(part.text) } : part)) }
+    })
 }

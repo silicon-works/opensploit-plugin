@@ -30,6 +30,8 @@ export function scriptedModel(steps: Step[]) {
   })
   return {
     requests,
+    /** The first request holding this text. Sessions call the model at the same time, so order says little. */
+    request: (text: string) => requests.find((request) => JSON.stringify(request.messages).includes(text)),
     /** Sandbox config that makes this the model. */
     config: {
       model: "scripted/m",
@@ -84,6 +86,8 @@ export function sandbox(config: Record<string, unknown>) {
       if (!session) throw new Error("OpenCode made no session")
       return opencode(["session", "export", session.id, "--standalone"]).json()
     },
+    /** The running box this sandbox made. */
+    box: async () => (await $`docker ps -q --filter label=opensploit.test=${id}`.text()).trim(),
     async remove() {
       const boxes = (await $`docker ps -aq --filter label=opensploit.test=${id}`.nothrow().text()).split("\n").filter(Boolean)
       if (boxes.length) await $`docker rm -f ${boxes}`.quiet().nothrow()

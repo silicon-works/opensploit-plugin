@@ -2,7 +2,7 @@
 // box, and touches nothing on your computer without asking.
 import { AGENT, offer, tag } from "./engagement"
 import prompt from "./prompt.txt" with { type: "text" }
-import { run } from "./terminal"
+import { idle, run, send, stop } from "./terminal"
 
 export default {
   id: "opensploit",
@@ -15,8 +15,17 @@ export default {
         agent.system = prompt
       }),
     )
-    await ctx.tool.transform((tools: any) => tools.add(run(ctx)))
+    await ctx.tool.transform((tools: any) => {
+      tools.add(run(ctx))
+      tools.add(send(ctx))
+    })
     await ctx.session.hook("prompt", (event: any) => tag(ctx, event))
     for (const hook of ["context", "compaction", "generate"]) await ctx.session.hook(hook, (event: any) => offer(ctx, event))
+    await ctx.session.hook("experimental.idle", (event: any) => idle(ctx, event))
+    // Esc stops every command the session has running in its box, those left running in earlier turns included.
+    ;(async () => {
+      for await (const event of ctx.event.subscribe({ types: ["session.execution.interrupted"] }))
+        if (event.data.reason === "user") stop(ctx, event.data.sessionID).catch(() => {}) // a stopped box runs nothing
+    })().catch(() => {})
   },
 }
