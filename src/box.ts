@@ -11,7 +11,7 @@ import { engage, engaged, notice } from "./engagement"
 // A locally built image can stand in, to try it before it is published.
 export const IMAGE =
   process.env.OPENSPLOIT_BOX_IMAGE ??
-  "ghcr.io/silicon-works/opensploit-box@sha256:e217a40353503a14cde162fc38b6272ca71d358f40573bf77b585b27d89b28b3"
+  "ghcr.io/silicon-works/opensploit-box@sha256:f9ab1b166c489536bc5c6d0485322d67833e988977f33442b8f692c455a77a33"
 /** OpenCode's data folder. */
 export const DATA = join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "opencode")
 /**
