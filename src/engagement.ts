@@ -11,7 +11,7 @@ export const NOTE = "\n\nIn an OpenSploit engagement, this works on the files in
 // What an engagement is offered: the box, the wrapped file tools, and OpenCode's tools that change nothing on your
 // computer. The rest is left out, and V2 refuses calls to tools a request doesn't offer. Your own permission settings
 // decide whether these ask, but the box's files never ask, though a deny in your settings still blocks them. By default
-// V2 lets web fetches through. Until the wall checks them, they can reach any address, your own network included.
+// V2 lets web fetches through, and the wall keeps them to the internet and the scope.
 const OFFERED = ["run", "send", "question", "subagent", "skill", "webfetch", "websearch", ...FILES]
 
 /** The engagement's box id, which is the id of the session that started it, or undefined for any other session. */
@@ -27,11 +27,30 @@ export async function engaged(ctx: any, sessionID: string): Promise<string | und
   return box
 }
 
-/** Prompt hook: a root session on our agent becomes an engagement before its first model call. */
-export async function tag(ctx: any, event: { sessionID: string }) {
-  const session = await ctx.session.get({ sessionID: event.sessionID })
+/** The engagement's box id, as engaged gives it. A root session on our agent becomes an engagement on its first use. */
+export async function engage(ctx: any, sessionID: string) {
+  const session = await ctx.session.get({ sessionID })
   if (!session.parentID && session.agent === AGENT && !session.metadata?.opensploit) await hold(ctx, session, session.id)
+  return engaged(ctx, sessionID)
 }
+
+/**
+ * Asks you before a tool call. OpenCode shows a request it doesn't know as "Call tool <action>", so the action says what
+ * it does. Marked required, which auto-accept never approves, and never saved, so "always" asks again next time.
+ */
+export const ask = (ctx: any, context: any, action: string, resources: string[]) =>
+  ctx.permission.assert({
+    sessionID: context.sessionID,
+    agent: context.agent,
+    action,
+    resources,
+    metadata: { required: true, opensploit: true },
+    source: { type: "tool", messageID: context.messageID, id: context.id },
+  })
+
+/** A message from the plugin, shown as one line. It reaches the agent at its next step and wakes none. */
+export const notice = (ctx: any, sessionID: string, description: string, text: string, delivery?: unknown) =>
+  ctx.session.synthetic({ sessionID, description, text, resume: false, delivery }).catch(() => {}) // the session was deleted
 
 // Tags a session as held to the box. A failed update fails its request, so no session in an engagement runs untagged.
 async function hold(ctx: any, session: any, box: string) {

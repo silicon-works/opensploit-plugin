@@ -1,13 +1,19 @@
 // OpenSploit for OpenCode V2. A session started with the OpenSploit agent is an engagement: it works in its own Kali
-// box, and touches nothing on your computer without asking.
-import { AGENT, offer, tag } from "./engagement"
+// box, keeps to its scope, and touches nothing on your computer without asking.
+import { download, pull, sweep, vpn } from "./box"
+import { AGENT, offer } from "./engagement"
 import { evaluate, wrap } from "./files"
 import prompt from "./prompt.txt" with { type: "text" }
-import { idle, run, send, stop } from "./terminal"
+import { idle, rearm, run, send, stop } from "./terminal"
+import { fetching, scoped, scoper } from "./wall"
 
 export default {
   id: "opensploit",
   async setup(ctx: any) {
+    // V2 registers hooks it doesn't know without a word, so an OpenCode too old for ours is refused here, as a plugin
+    // that failed to load. Preview builds, numbered 0.0.0-<channel>, and builds from source pass.
+    const [major = 0, minor = 0] = ctx.app.version.split(".").map(Number)
+    if (major > 0 && (major < 2 || (major === 2 && minor < 6))) throw new Error(`OpenSploit needs OpenCode 2.6 or later, and this is ${ctx.app.version}. Update it with \`opencode upgrade\`.`)
     await ctx.agent.transform((editor: any) =>
       editor.update(AGENT, (agent: any) => {
         agent.name = "OpenSploit"
@@ -21,14 +27,24 @@ export default {
       tools.add(send(ctx))
       wrap(ctx, tools)
     })
-    await ctx.permission.hook("evaluate", (event: any) => evaluate(ctx, event))
-    await ctx.session.hook("prompt", (event: any) => tag(ctx, event))
+    await ctx.command.transform((editor: any) => [scoper, vpn, download].forEach((command) => editor.add(command(ctx))))
+    await ctx.permission.hook("evaluate", async (event: any) => {
+      await evaluate(ctx, event)
+      await fetching(ctx, event)
+    })
+    await ctx.session.hook("prompt", (event: any) => scoped(ctx, event))
     for (const hook of ["context", "compaction", "generate"]) await ctx.session.hook(hook, (event: any) => offer(ctx, event))
     await ctx.session.hook("experimental.idle", (event: any) => idle(ctx, event))
-    // Esc stops every command the session has running in its box, those left running in earlier turns included.
     ;(async () => {
-      for await (const event of ctx.event.subscribe({ types: ["session.execution.interrupted"] }))
-        if (event.data.reason === "user") stop(ctx, event.data.sessionID).catch(() => {}) // a stopped box runs nothing
+      for await (const event of ctx.event.subscribe({ types: ["session.execution.interrupted", "session.deleted"] })) {
+        // Esc stops every command the session has running in its box, those left running in earlier turns included.
+        if (event.type === "session.execution.interrupted" && event.data.reason === "user") stop(ctx, event.data.sessionID).catch(() => {}) // a stopped box runs nothing
+        if (event.type === "session.deleted") sweep(ctx)
+      }
     })().catch(() => {})
+    // V2 has no signal for OpenCode closing, so what a closed OpenCode left is seen to at load.
+    pull()
+    sweep(ctx)
+    rearm(ctx).catch(() => {}) // without Docker there is nothing to watch
   },
 }

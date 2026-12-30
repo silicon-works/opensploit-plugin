@@ -5,12 +5,12 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { basename, dirname, join, posix, relative, resolve, sep } from "node:path"
-import { box, inside } from "./box"
-import { engaged, FILES, NOTE } from "./engagement"
+import { box, DATA, file, inside } from "./box"
+import { ask, engaged, FILES, NOTE } from "./engagement"
 
 const WORK = "/root/work" // the box's working folder
 // OpenCode's folder for tool output too long to show, which the model reads back where it is.
-const OUTPUTS = join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "opencode", "tool-output")
+const OUTPUTS = join(DATA, "tool-output")
 const ACTIONS = ["read", "edit", "glob", "grep", "external_directory"] // what OpenCode's file tools ask for
 const copies = new Map<string, string>() // each box call's copy folder, by call
 const passed = new Set<string>() // calls left to your own permission settings: host calls you approved, and the exceptions
@@ -66,17 +66,8 @@ async function execute(ctx: any, tool: string, original: any, input: any, contex
   const id = await engaged(ctx, context.sessionID)
   if (!id) return original(rest, context)
   if (host) {
-    const path = resolve(ctx.location.directory, (rest.path ?? ".").replace(/^~(?=\/|$)/, homedir()))
-    // OpenCode shows a request it doesn't know as "Call tool <action>", so the action names the file. Marked required,
-    // which auto-accept never approves, and never saved, so "always" asks again next time.
-    await ctx.permission.assert({
-      sessionID: context.sessionID,
-      agent: context.agent,
-      action: `${tool === "glob" || tool === "grep" ? "search" : tool} ${path} on your computer`,
-      resources: [path],
-      metadata: { required: true, opensploit: "host" },
-      source: { type: "tool", messageID: context.messageID, id: context.id },
-    })
+    const path = file(ctx, rest.path || ".")!
+    await ask(ctx, context, `${tool === "glob" || tool === "grep" ? "search" : tool} ${path} on your computer`, [path])
     // V2 gets the path you approved, as it could resolve the model's from another folder.
     return pass(original, { ...rest, path }, context)
   }
@@ -84,7 +75,7 @@ async function execute(ctx: any, tool: string, original: any, input: any, contex
   // A skill's files and OpenCode's saved output are read where OpenCode keeps them, which changes nothing. Only read:
   // other sessions' output is there too, under names that can't be guessed.
   if (tool === "read" && (rest.path.startsWith("skill://") || within(OUTPUTS, path))) return pass(original, rest, context)
-  const name = await box(id)
+  const name = await box(ctx, id, context.sessionID)
   if (tool === "glob" || tool === "grep") return search(ctx, name, tool, rest, path)
   if (tool === "read") return copied(ctx, name, tool, original, rest, context)
   // One change at a time, so two edits to a file can't undo each other. The queue keeps none of their results.
@@ -255,11 +246,11 @@ async function search(ctx: any, name: string, tool: string, input: any, path: st
 }
 
 /**
- * Permission hook: host access always asks, and an engagement's file requests on your computer are denied unless they
- * are a box call's own copies, a host call you approved, or an exception.
+ * Permission hook: the plugin's own requests, for host access and the wall, always ask, and an engagement's file requests
+ * on your computer are denied unless they are a box call's own copies, a host call you approved, or an exception.
  */
 export async function evaluate(ctx: any, event: any) {
-  if (event.metadata?.opensploit === "host") {
+  if (event.metadata?.opensploit) {
     if (event.effect !== "deny") event.effect = "ask"
     return
   }

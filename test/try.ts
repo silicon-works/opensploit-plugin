@@ -6,7 +6,8 @@ import { existsSync, rmSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { parseArgs } from "node:util"
-import { lab, sandbox } from "./harness"
+import { DATA } from "../src/box"
+import { lab, PLUGIN, sandbox } from "./harness"
 
 const { values } = parseArgs({
   args: Bun.argv.slice(2),
@@ -17,7 +18,7 @@ const model = values.model!
 // Your login for the model's provider, from your own OpenCode's store, reaches the sandbox through the environment, so
 // the key is never written to a file. Free models need none.
 const provider = model.split("/")[0]
-const store = join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "opencode", "opencode.db")
+const store = join(DATA, "opencode.db")
 // V2 uses the active login, else the newest.
 const query = "select value from credential where integration_id = ? order by active desc, time_created desc"
 const login: any = existsSync(store) && new Database(store, { readonly: true }).query(query).get(provider)
@@ -26,7 +27,13 @@ if (login && !key && provider !== "claude-agent") throw new Error(`Your ${provid
 if (key) process.env.OPENSPLOIT_KEY = key
 
 // It opens on OpenSploit, so a task typed straight away runs in the box, never through OpenCode's shell on this machine.
-const oc = sandbox({ model, default_agent: "opensploit", ...(key && { providers: { [provider]: { settings: { apiKey: "{env:OPENSPLOIT_KEY}" } } } }) })
+// Boxes reach the lab through its VPN, with the file the lab writes into the project, as most labs give an .ovpn file.
+const oc = sandbox({
+  model,
+  default_agent: "opensploit",
+  plugins: [{ package: PLUGIN, options: { vpn: "lab.ovpn" } }],
+  ...(key && { providers: { [provider]: { settings: { apiKey: "{env:OPENSPLOIT_KEY}" } } } }),
+})
 const tmux = ["tmux", "-L", "opensploit-try"]
 let target: Awaited<ReturnType<typeof lab>> | undefined
 // Ctrl-C or a timeout would end this runner before its `finally`. So it closes OpenCode instead, then reports and cleans up.
@@ -35,6 +42,7 @@ const started = Date.now()
 
 try {
   target = await lab()
+  await target.vpn("openvpn", oc.project)
   // Claude Agent runs your own signed-in `claude`: the sandbox only records that it may.
   if (provider === "claude-agent") await $`opencode auth login claude-agent --method claude-login --standalone`.cwd(oc.project).env(oc.env).quiet()
   // A private tmux server starts with this process's environment, which carries the sandbox and the key.

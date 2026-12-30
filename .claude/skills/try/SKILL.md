@@ -5,7 +5,7 @@ description: Drive OpenSploit by hand against the toy lab and check what happene
 
 # Drive OpenSploit by hand
 
-Use OpenCode with the plugin as a user would: in its TUI, typing tasks, answering its prompts and reading the screen. The target is a toy lab: a small web server on its own closed Docker network, with a random flag two pages deep. The box shares this machine's network, so its commands reach the internet as well as the lab, and the model may install tools in it. Everything else runs in a throwaway sandbox: of the user's own OpenCode setup, only the login for the model's provider is read, and nothing is changed.
+Use OpenCode with the plugin as a user would: in its TUI, typing tasks, answering its prompts and reading the screen. The target is a toy lab: a small web server on its own Docker network, with a random flag two pages deep. The box reaches the lab through the lab's OpenVPN server, as it would a real lab's, and the internet through Docker, so the model may install tools in it. Everything else runs in a throwaway sandbox: of the user's own OpenCode setup, only the login for the model's provider is read, and nothing is changed.
 
 ## Open it
 
@@ -20,7 +20,7 @@ Drive it on its private tmux server:
 - type: `tmux -L opensploit-try send-keys -t try 'text'`, then `send-keys -t try Enter` on its own
 - finish: `tmux -L opensploit-try kill-session -t try`. The runner then prints a report and cleans up.
 
-The box is the container labelled `opensploit.test`. It may have no `ps`: use `docker top <box>` from here.
+The box is the container named `opensploit-ses_…` (`docker ps --filter name=opensploit-ses`). It may have no `ps`: use `docker top <box>` from here.
 
 ## Try
 

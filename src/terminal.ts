@@ -1,12 +1,13 @@
 // run and send: commands in the engagement's box, each numbered and in a terminal of its own, with all its terminal
 // prints kept in the box's command log.
 import { stripVTControlCharacters } from "node:util"
-import { box, boxName, inside } from "./box"
-import { data, engaged } from "./engagement"
+import { box, boxName, exec, inside, running } from "./box"
+import { data, engaged, notice } from "./engagement"
+import { wall } from "./wall"
 
 const WAIT = process.env.OPENSPLOIT_WAIT ?? "30" // seconds run waits before a command runs on alone; tests shorten it
 const HOLD = 10 * 60_000 // the longest an idle lead is held open for a command still running
-const running = new Map<string, Set<Promise<unknown>>>() // exit notices still to come, by the lead they hold
+const held = new Map<string, Set<Promise<unknown>>>() // exit notices still to come, by the lead they hold
 const stopped = new Map<string, number>() // when the user last pressed Esc, by session
 
 // The box's side, in bash. Command n is in /root/log/n.cmd and what its terminal prints in n.out, through pipe-pane. Its
@@ -106,8 +107,12 @@ send) # $2: terminal number, $3: seconds to wait for it to print; stdin: the key
   show $2
   end $2
   ;;
-wait) # $2: terminal number. When it exits, prints the rest of its output, or nothing if a send has told of its exit.
-  tmux wait-for done-t$2
+wait) # $2: terminal number. Returns once it has exited, and leaves the exit to be told, so one left waiting by an
+  # OpenCode that has gone loses nothing. The exit sets the watchdog's clock, so the box stays up to tell it.
+  [[ $(tmux display -p -t "=t$2:" '#{pane_dead}' 2>/dev/null) != 0 ]] || tmux wait-for done-t$2
+  touch /root/.opensploit/last-command 2>/dev/null || true
+  ;;
+told) # $2: terminal number. Prints the rest of an exited terminal's output, or nothing if its exit was told.
   lock $2
   tmux has-session -t =t$2 2>/dev/null || exit 0
   show $2
@@ -136,6 +141,13 @@ async function sh(name: string, args: string[], stdin = "") {
   return { text: out.slice(0, end), log, code, stopped }
 }
 
+// Waits for terminal t to exit, then shows the rest of its output, or nothing if its exit was told. The wait isn't the
+// model at work, so it leaves the watchdog's clock alone.
+async function ended(name: string, t: string) {
+  await exec(name, SH, ["wait", t])
+  return sh(name, ["told", t])
+}
+
 // What a terminal printed, without colours, as data, then a line about the command.
 const output = (raw: string, about: string) => `${data(stripVTControlCharacters(raw).replace(/\n$/, ""))}\n${about}`
 
@@ -145,7 +157,7 @@ const reply = (raw: string, about: string) => ({ content: output(raw, about), me
 async function inBox(ctx: any, sessionID: string, tool: string) {
   const id = await engaged(ctx, sessionID)
   if (!id) throw new Error(`${tool} works only in an OpenSploit engagement.`)
-  return box(id)
+  return { id, name: await box(ctx, id, sessionID) }
 }
 
 export function run(ctx: any) {
@@ -176,7 +188,8 @@ Output comes inside <data> tags, as do other tools' results, notices and sub-age
       for (let s = await ctx.session.get({ sessionID }); s.parentID; s = await ctx.session.get({ sessionID: s.parentID }))
         owners.push(s.parentID)
       const pressed = () => owners.some((id) => (stopped.get(id) ?? 0) >= start)
-      const name = await inBox(ctx, sessionID, "run")
+      const { id, name } = await inBox(ctx, sessionID, "run")
+      await wall(ctx, id, name, input.command, context)
       // Esc may come while the box starts, before there is a command for it to stop.
       if (pressed()) throw new Error("The user pressed Esc.")
       const r = await sh(name, ["run", owners.join(" "), WAIT], input.command)
@@ -185,30 +198,11 @@ Output comes inside <data> tags, as do other tools' results, notices and sub-age
       // Or as the command starts, before its terminal is there for Esc to find.
       if (pressed()) {
         await sh(name, ["stop", `t${r.log}`])
-        const end = await sh(name, ["wait", r.log])
+        const end = await ended(name, r.log)
         return reply(r.text + end.text, `Command ${r.log}, exit code ${end.code}, stopped when the user pressed Esc.`)
       }
-      // When it exits, the rest of its output comes as a message, which wakes the agent, unless a send told of the exit.
-      // One stopped with Esc waits for the user's next message instead, so it doesn't restart the agent the user stopped.
-      const t = r.log
-      const sent = sh(name, ["wait", t])
-        .then(
-          (end) =>
-            end.log &&
-            ctx.session.synthetic({
-              sessionID,
-              description: `t${t} ${end.stopped ? "stopped" : "exited"}`,
-              text: `Terminal t${t} ${end.stopped ? "was stopped when the user pressed Esc" : "exited"}.\n${output(end.text, `Command ${end.log}, exit code ${end.code}.`)}`,
-              resume: !end.stopped,
-            }),
-          (error) => ctx.session.synthetic({ sessionID, description: `t${t} ended`, text: `Terminal t${t} ended: ${error.message}` }),
-        )
-        .catch(() => {}) // the session was deleted
-      const lead = owners.at(-1)!
-      const pending = running.get(lead) ?? new Set()
-      running.set(lead, pending.add(sent))
-      sent.finally(() => pending.delete(sent))
-      return reply(r.text, `Command ${t} is still running in terminal t${t}.`)
+      watch(ctx, name, r.log, owners)
+      return reply(r.text, `Command ${r.log} is still running in terminal t${r.log}.`)
     },
   }
 }
@@ -232,15 +226,50 @@ Each send gets a number, like a command, and from then on the terminal's output 
     },
     options: { codemode: false },
     async execute(input: { terminal: string; keys: string; wait?: number }, context: any) {
-      const name = await inBox(ctx, context.sessionID, "send")
+      const { id, name } = await inBox(ctx, context.sessionID, "send")
       const t = /^t(\d+)$/.exec(input.terminal)?.[1]
       if (!t) throw new Error(`No terminal ${input.terminal}: terminals are named like t12.`)
       // Control characters can be lost on the way from the model, as Claude's are, so their escapes type them too.
       const keys = input.keys.replace(/\\u00([01][0-9a-f]|7f)/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+      await wall(ctx, id, name, keys, context, t)
       const r = await sh(name, ["send", t, String(Math.ceil(input.wait ?? 2))], keys)
       const state = r.code ? `exited with code ${r.code}${r.stopped ? ", stopped when the user pressed Esc" : ""}` : "is still running"
       return reply(r.text, `Command ${r.log} typed into t${t}, which ${state}.`)
     },
+  }
+}
+
+// When terminal t exits, the rest of its output comes as a message to the session that ran it, which wakes the agent,
+// unless a send told of the exit. One stopped with Esc waits for the user's next message instead, so it doesn't restart
+// the agent the user stopped. Until then the notice holds the lead, the last of its owners.
+function watch(ctx: any, name: string, t: string, owners: string[]) {
+  const sessionID = owners[0]!
+  const sent = ended(name, t)
+    .then(
+      (end) =>
+        end.log &&
+        ctx.session.synthetic({
+          sessionID,
+          description: `t${t} ${end.stopped ? "stopped" : "exited"}`,
+          text: `Terminal t${t} ${end.stopped ? "was stopped when the user pressed Esc" : "exited"}.\n${output(end.text, `Command ${end.log}, exit code ${end.code}.`)}`,
+          resume: !end.stopped,
+        }),
+      // As when the box stopped: news for the agent's next turn, not a reason to start one.
+      (error) => notice(ctx, sessionID, `t${t} ended`, `Terminal t${t} ended: ${error.message}`),
+    )
+    .catch(() => {}) // the session was deleted
+  const pending = held.get(owners.at(-1)!) ?? new Set()
+  held.set(owners.at(-1)!, pending.add(sent))
+  sent.finally(() => pending.delete(sent))
+}
+
+/** At load: watches the terminals of running boxes anew, so their exit notices come though OpenCode restarted. */
+export async function rearm(ctx: any) {
+  for (const name of await running(ctx)) {
+    // Watchers an OpenCode that has gone left waiting in the box tell nothing, so these tell each exit once.
+    const panes = await exec(name, "tmux list-panes -a -F '#{session_name} #{@owner}' 2>/dev/null; true", [])
+    for (const [t, ...owners] of panes.stdout.toString().split("\n").map((line) => line.split(" ")))
+      if (/^t\d+$/.test(t!) && owners[0]) watch(ctx, name, t!.slice(1), owners)
   }
 }
 
@@ -254,7 +283,7 @@ export async function idle(ctx: any, event: { sessionID: string; background: { k
   if (event.background.some((job) => job.kind === "subagent")) return
   // Sub-agents aren't held: V2 hands the lead their result each time they stop, and their notices wake them again.
   if ((await ctx.session.get({ sessionID: event.sessionID })).parentID) return
-  const pending = running.get(event.sessionID)
+  const pending = held.get(event.sessionID)
   if (!pending?.size) return
   const done = new AbortController()
   const signal = AbortSignal.any([done.signal, AbortSignal.timeout(HOLD)])

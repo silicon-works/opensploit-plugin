@@ -11,9 +11,11 @@ command_not_found_handle() {
   esac
   if ! type -P "$name" >/dev/null; then
     # One install at a time: terminals and sub-agents share the box's package manager, and one that waited finds the
-    # tool installed. Installs never read stdin: it belongs to the command, as in `cat users | kerbrute ...`.
+    # tool installed. Boxes share the downloaded packages, whose lock apt won't wait for, so they take turns too, by a
+    # lock on that lock's file, which apt's own doesn't meet. Installs never read stdin: it belongs to the command, as
+    # in `cat users | kerbrute ...`.
     { flock 9 && { type -P "$name" >/dev/null || _opensploit_recipe "$name" || _opensploit_kali "$name"; }; } \
-      9>/tmp/opensploit-install.lock </dev/null
+      9>>/var/cache/apt/archives/lock </dev/null
     if ! type -P "$name" >/dev/null; then
       echo "bash: $name: command not found" >&2
       return 127

@@ -28,7 +28,9 @@ An OpenCode V2 plugin. Each engagement gets one Kali box (a Docker container), a
 
 ## Working loop
 
-For each piece of work:
+Build in large batches of several pieces, so each batch gets one design talk, one review round and one diff for the user. Jobs that stand alone, like deleting old code or drafting prompts, go to subagents in their own worktrees while the core is written here.
+
+For each batch:
 
 1. Write the change.
 2. Review the diff with `/simplify`, then `/code-review`, and fix what they find.

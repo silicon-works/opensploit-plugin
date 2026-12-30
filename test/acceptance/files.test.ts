@@ -18,11 +18,8 @@ function setup(steps: Step[], config: Record<string, unknown> = {}) {
   writeFileSync(join(oc.project, "where.txt"), "on-your-computer\n")
   mkdirSync(join(oc.project, "d", "sub"), { recursive: true })
   for (const [file, text] of Object.entries(FILES)) writeFileSync(join(oc.project, "d", file), text)
-  // What a tool's result is, by its call's id.
-  const result = (id: string): string =>
-    model.request(id)!.messages.find((message: any) => message.role === "tool" && message.tool_call_id === id).content
   const seen = () => JSON.stringify(model.requests.map((request) => request.messages.filter((message: any) => message.role === "tool")))
-  return { model, oc, result, seen }
+  return { model, oc, result: model.result, seen }
 }
 const FILES = { "a.txt": "one needle\ntwo\nneedle needle three\n", "sub/b.txt": "needle\n", ".h.txt": "needle hidden\n" }
 
