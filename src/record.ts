@@ -103,7 +103,8 @@ async function aims(ctx: any, id: string, focus?: string) {
   return [goal && `Goal, from the user's first message naming targets: ${goal}`, `Scope: ${scope.join(", ") || "none yet"}`, focus && `Focus: ${focus}`].filter(Boolean)
 }
 
-const BUDGET = 6000 // characters in a full view, about 2,000 tokens
+// Claude reads a record of addresses at about 2.2 characters a token, prose at more.
+const BUDGET = 4000 // characters in a full view, under 2,000 tokens
 
 /**
  * The full view: proven claims, then each host or service where all that was tried is settled, in a line, then the rest
@@ -159,7 +160,7 @@ function update(log: Write[], at: number, sessionID: string) {
 }
 
 const MARK = "opensploit.record"
-const UPDATES = 3000 // characters of updates, about 1,000 tokens, before a full view comes again
+const UPDATES = 2000 // characters of updates, under 1,000 tokens, before a full view comes again
 
 /**
  * Step hook: before each of an engagement agent's steps, the full view if its messages since their last compaction don't
@@ -360,9 +361,9 @@ export function record(ctx: any) {
     description: `Keep the engagement's record: what exists, what was tried and what was found. Agents share what they know through it: each sees it in messages before its steps, and ${FILE} in the box holds it whole, with every proof.
 
 Each entry has a kind and a name, and sits on the entry it belongs to:
-- host, service, endpoint, account, shell: what exists, or what you hold. Name hosts, services and endpoints by what they are, like 10.10.11.5, 10.10.11.5:80 and http://10.10.11.5/login, each on the one it belongs to.
+- host, service, endpoint, account: what exists. Name hosts, services and endpoints by what they are, like 10.10.11.5, 10.10.11.5:80 and http://10.10.11.5/login, each on the one it belongs to.
 - attempt: something tried, on what it was tried on, with a status: planned, trying, worked, failed, ruled out or follow-up. A failed or ruled-out attempt cites the command that showed it, and one ruled out says why in its note.
-- finding, credential, flag: what you found, with proof. A credential's or flag's value is the secret itself: the password, hash, key or token, or the flag.
+- shell, finding, credential, flag: claims, what you hold or found, each with proof. A credential's or flag's value is the secret itself: the password, hash, key or token, or the flag.
 
 Writing an entry again, by its name and on, replaces it, so record each change as it happens; on may be left out when no other entry has the name. One call takes many entries.
 

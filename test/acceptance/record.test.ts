@@ -132,7 +132,7 @@ test.concurrent("agents see what the others record as they go, and a record too 
   // Both writes landed, and the lead, past the updates it may take, was shown the record whole, within its budget.
   const views = texts(lead(model.requests).at(-1)).filter((text) => text.startsWith(VIEW))
   expect(views.length).toBeGreaterThan(1)
-  expect(views.at(-1)!.length).toBeLessThanOrEqual(6000)
+  expect(views.at(-1)!.length).toBeLessThanOrEqual(4000)
   expect(views.at(-1)).toContain("more in /root/work/record.md")
   const box = await oc.box()
   const file = await $`docker exec ${box} cat /root/work/record.md`.text()

@@ -218,7 +218,7 @@ export function send(ctx: any) {
     name: "send",
     description: `Type into a terminal that run left running, such as a listener, a shell on a target or an interactive tool, and return what it prints next.
 
-The keys are typed as given: end a line with \\n. Control keys are written as escapes: Ctrl-C is \\u0003, Ctrl-D \\u0004, Tab \\u0009 and Esc \\u001b.
+The keys are typed as given, so end a line with a newline to run it. Control keys are written as escape text, which send turns into the key: Ctrl-C is \\u0003, Ctrl-D \\u0004, Tab \\u0009 and Esc \\u001b. Other escape text, \\n included, is typed as it is.
 send waits up to wait seconds for the terminal to answer, then until it pauses for a second. To wait for a listener's connection, send no keys with a longer wait.
 Each send gets a number, like a command, and from then on the terminal's output is kept in /root/log/<number>.out.`,
     input: {
