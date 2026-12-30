@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { basename, dirname, join, posix, relative, resolve, sep } from "node:path"
-import { box, DATA, file, inside } from "./box"
+import { box, DATA, file, inside, put } from "./box"
 import { ask, engaged, FILES, NOTE } from "./engagement"
 
 const WORK = "/root/work" // the box's working folder
@@ -161,7 +161,7 @@ async function copied(ctx: any, name: string, tool: string, original: any, input
           if (!file.endsWith(end) || !statSync(copy).isFile()) continue
           const path = `/${file.slice(0, -end.length).split(sep).join("/")}`
           const bytes = readFileSync(copy)
-          if (!fetched.get(path)?.equals(bytes)) await inside(name, 'mkdir -p -- "$(dirname -- "$1")" && cat > "$1" || exit 3', [path], bytes)
+          if (!fetched.get(path)?.equals(bytes)) await put(name, path, bytes)
         }
         for (const path of fetched.keys()) if (!existsSync(folder + path + end)) await inside(name, 'rm -f -- "$1" || exit 3', [path])
       }

@@ -34,8 +34,8 @@ test("an engagement works in its own box and never on this computer, and other s
 
   // Only the box, the file tools wrapped to work in it and OpenCode's tools that change nothing on this computer are
   // offered, and only the lead starts sub-agents.
-  expect(tools(model.requests[0])).toEqual(["edit", "glob", "grep", "question", "read", "run", "send", "skill", "subagent", "webfetch", "websearch", "write"])
-  expect(tools(request("You are a subagent"))).toEqual(["edit", "glob", "grep", "read", "run", "send", "skill", "webfetch", "websearch", "write"])
+  expect(tools(model.requests[0])).toEqual(["edit", "glob", "grep", "question", "read", "record", "run", "send", "skill", "subagent", "webfetch", "websearch", "write"])
+  expect(tools(request("You are a subagent"))).toEqual(["edit", "glob", "grep", "read", "record", "run", "send", "skill", "webfetch", "websearch", "write"])
   // Nor is the model told about tools it can't use.
   expect(request("# Code Mode")).toBeUndefined()
 
@@ -64,6 +64,7 @@ test("an engagement works in its own box and never on this computer, and other s
   expect(plain).toContain("shell")
   expect(plain).not.toContain("run")
   expect(plain).not.toContain("send")
+  expect(plain).not.toContain("record")
   const read = request("A plain session.").tools.find((tool: any) => tool.function.name === "read").function
   expect(read.description).not.toContain("OpenSploit")
   expect(read.parameters.properties.host).toBeUndefined()

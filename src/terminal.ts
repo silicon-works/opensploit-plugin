@@ -1,8 +1,7 @@
 // run and send: commands in the engagement's box, each numbered and in a terminal of its own, with all its terminal
 // prints kept in the box's command log.
-import { stripVTControlCharacters } from "node:util"
-import { box, boxName, exec, inside, running } from "./box"
-import { data, engaged, notice } from "./engagement"
+import { box, boxName, exec, inside, running, see } from "./box"
+import { data, engaged, notice, plain } from "./engagement"
 import { wall } from "./wall"
 
 const WAIT = process.env.OPENSPLOIT_WAIT ?? "30" // seconds run waits before a command runs on alone; tests shorten it
@@ -16,6 +15,7 @@ const stopped = new Map<string, number>() // when the user last pressed Esc, by 
 const SH = String.raw`
 set -uC # noclobber: a call takes a number by creating its file, which fails if another call took it first
 log=/root/log
+fp= # each log file a reply shows from: its number, size and fingerprint
 mkdir -p $log /root/work
 
 # Takes the next number, n, for a command whose text or keys are on stdin. Only a file another call made first means
@@ -35,7 +35,7 @@ lock() {
 
 # Prints what terminal t$1 printed since this was last asked: all of it, or its first and last 10 KB. Sets l to the
 # command its output belongs to, new to the bytes printed, dead to 1 once it has exited, with its exit code in code,
-# and stopped when Esc stopped it.
+# and stopped when Esc stopped it. Adds the log file's size and fingerprint to fp, for proofs.
 show() {
   local s status signal f size kept
   # display answers for a terminal that's gone too, with every field empty.
@@ -57,13 +57,14 @@ show() {
     part | tail -c 10000
   else part; fi
   tmux set -t "=t$1:" @shown $size
+  fp+=" $l:$size:$(head -c $size $f 2>/dev/null | sha256sum | cut -c1-64)"
 }
 
-# The reply's last line: the command's number, then its exit code once it has exited, and "stopped" if Esc stopped it.
-# A terminal closes once its exit is told, so it is told once.
+# The reply's last line: the command's number, then its exit code once it has exited, "stopped" if Esc stopped it, and
+# the fingerprints. A terminal closes once its exit is told, so it is told once.
 end() {
   ((dead)) && tmux kill-session -t =t$1
-  printf '\n%s %s %s' $l "$code" "$stopped"
+  printf '\n%s %s %s%s' $l "$code" "$stopped" "$fp"
 }
 
 case $1 in
@@ -132,29 +133,34 @@ stop) # $2: a session, or one terminal. Every process in the terminals of its ru
 esac
 `
 
-/** Runs the box's side of a call: what the terminal printed, the command's number, and its exit code once it has one. */
-async function sh(name: string, args: string[], stdin = "") {
+/**
+ * Runs the box's side of a call: what the terminal printed, the command's number, and its exit code once it has one. What
+ * the reply showed is kept for proofs: each log file's size and fingerprint, and what a new command was.
+ */
+async function sh(ctx: any, id: string, args: string[], typed?: { command: string; terminal?: number }) {
   // The script makes /root/work again if it is gone.
-  const out = (await inside(name, SH, args, stdin)).stdout.toString()
+  const out = (await inside(boxName(id), SH, args, typed?.command)).stdout.toString()
   const end = out.lastIndexOf("\n")
-  const [log, code, stopped] = out.slice(end + 1).split(" ")
+  const [log, code, stopped, ...shown] = out.slice(end + 1).split(" ")
+  for (const [n, size, hash] of shown.filter(Boolean).map((fingerprint) => fingerprint.split(":")))
+    await see(ctx, id, n!, { size: Number(size), hash, ...(n === log && typed) })
   return { text: out.slice(0, end), log, code, stopped }
 }
 
 // Waits for terminal t to exit, then shows the rest of its output, or nothing if its exit was told. The wait isn't the
 // model at work, so it leaves the watchdog's clock alone.
-async function ended(name: string, t: string) {
-  await exec(name, SH, ["wait", t])
-  return sh(name, ["told", t])
+async function ended(ctx: any, id: string, t: string) {
+  await exec(boxName(id), SH, ["wait", t])
+  return sh(ctx, id, ["told", t])
 }
 
-// What a terminal printed, without colours, as data, then a line about the command.
-const output = (raw: string, about: string) => `${data(stripVTControlCharacters(raw).replace(/\n$/, ""))}\n${about}`
+// What a terminal printed, as the model reads it and proofs quote it, as data, then a line about the command.
+const output = (raw: string, about: string) => `${data(plain(raw).replace(/\n$/, ""))}\n${about}`
 
 // Marked as cut whether it was or not, so V2 never cuts it again.
 const reply = (raw: string, about: string) => ({ content: output(raw, about), metadata: { truncated: true } })
 
-async function inBox(ctx: any, sessionID: string, tool: string) {
+export async function inBox(ctx: any, sessionID: string, tool: string) {
   const id = await engaged(ctx, sessionID)
   if (!id) throw new Error(`${tool} works only in an OpenSploit engagement.`)
   return { id, name: await box(ctx, id, sessionID) }
@@ -192,16 +198,16 @@ Output comes inside <data> tags, as do other tools' results, notices and sub-age
       await wall(ctx, id, name, input.command, context)
       // Esc may come while the box starts, before there is a command for it to stop.
       if (pressed()) throw new Error("The user pressed Esc.")
-      const r = await sh(name, ["run", owners.join(" "), WAIT], input.command)
+      const r = await sh(ctx, id, ["run", owners.join(" "), WAIT], { command: input.command })
       // A sub-agent keeps running when Esc in its lead stops its command, so it's told why.
       if (r.code) return reply(r.text, `Command ${r.log}, exit code ${r.code}${r.stopped ? ", stopped when the user pressed Esc" : ""}.`)
       // Or as the command starts, before its terminal is there for Esc to find.
       if (pressed()) {
-        await sh(name, ["stop", `t${r.log}`])
-        const end = await ended(name, r.log)
+        await sh(ctx, id, ["stop", `t${r.log}`])
+        const end = await ended(ctx, id, r.log)
         return reply(r.text + end.text, `Command ${r.log}, exit code ${end.code}, stopped when the user pressed Esc.`)
       }
-      watch(ctx, name, r.log, owners)
+      watch(ctx, id, r.log, owners)
       return reply(r.text, `Command ${r.log} is still running in terminal t${r.log}.`)
     },
   }
@@ -232,7 +238,7 @@ Each send gets a number, like a command, and from then on the terminal's output 
       // Control characters can be lost on the way from the model, as Claude's are, so their escapes type them too.
       const keys = input.keys.replace(/\\u00([01][0-9a-f]|7f)/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
       await wall(ctx, id, name, keys, context, t)
-      const r = await sh(name, ["send", t, String(Math.ceil(input.wait ?? 2))], keys)
+      const r = await sh(ctx, id, ["send", t, String(Math.ceil(input.wait ?? 2))], { command: keys, terminal: Number(t) })
       const state = r.code ? `exited with code ${r.code}${r.stopped ? ", stopped when the user pressed Esc" : ""}` : "is still running"
       return reply(r.text, `Command ${r.log} typed into t${t}, which ${state}.`)
     },
@@ -242,9 +248,9 @@ Each send gets a number, like a command, and from then on the terminal's output 
 // When terminal t exits, the rest of its output comes as a message to the session that ran it, which wakes the agent,
 // unless a send told of the exit. One stopped with Esc waits for the user's next message instead, so it doesn't restart
 // the agent the user stopped. Until then the notice holds the lead, the last of its owners.
-function watch(ctx: any, name: string, t: string, owners: string[]) {
+function watch(ctx: any, id: string, t: string, owners: string[]) {
   const sessionID = owners[0]!
-  const sent = ended(name, t)
+  const sent = ended(ctx, id, t)
     .then(
       (end) =>
         end.log &&
@@ -265,26 +271,22 @@ function watch(ctx: any, name: string, t: string, owners: string[]) {
 
 /** At load: watches the terminals of running boxes anew, so their exit notices come though OpenCode restarted. */
 export async function rearm(ctx: any) {
-  for (const name of await running(ctx)) {
+  for (const id of await running(ctx)) {
     // Watchers an OpenCode that has gone left waiting in the box tell nothing, so these tell each exit once.
-    const panes = await exec(name, "tmux list-panes -a -F '#{session_name} #{@owner}' 2>/dev/null; true", [])
+    const panes = await exec(boxName(id), "tmux list-panes -a -F '#{session_name} #{@owner}' 2>/dev/null; true", [])
     for (const [t, ...owners] of panes.stdout.toString().split("\n").map((line) => line.split(" ")))
-      if (/^t\d+$/.test(t!) && owners[0]) watch(ctx, name, t!.slice(1), owners)
+      if (/^t\d+$/.test(t!) && owners[0]) watch(ctx, id, t!.slice(1), owners)
   }
 }
 
 /**
- * Idle hook: a lead with commands still running, its sub-agents' included, stays open until one exits or the user types.
- * They aren't V2 jobs, so a headless run would end without their notices. A command that never exits, like a listener,
- * holds it only so long.
+ * Idle hook, for a lead about to stop: with commands still running, its sub-agents' included, it stays open until one
+ * exits or the user types. They aren't V2 jobs, so a headless run would end without their notices. A command that never
+ * exits, like a listener, holds it only so long. Says whether it held the lead.
  */
-export async function idle(ctx: any, event: { sessionID: string; background: { kind: string }[] }) {
-  // V2 wakes the lead when its sub-agents finish, so it may stop while it waits on them.
-  if (event.background.some((job) => job.kind === "subagent")) return
-  // Sub-agents aren't held: V2 hands the lead their result each time they stop, and their notices wake them again.
-  if ((await ctx.session.get({ sessionID: event.sessionID })).parentID) return
+export async function idle(ctx: any, event: { sessionID: string }) {
   const pending = held.get(event.sessionID)
-  if (!pending?.size) return
+  if (!pending?.size) return false
   const done = new AbortController()
   const signal = AbortSignal.any([done.signal, AbortSignal.timeout(HOLD)])
   const typed = (async () => {
@@ -293,10 +295,11 @@ export async function idle(ctx: any, event: { sessionID: string; background: { k
   })().catch(() => {})
   await Promise.race([...pending, typed])
   done.abort()
+  return true
 }
 
 export async function stop(ctx: any, sessionID: string) {
   stopped.set(sessionID, Date.now())
   const id = await engaged(ctx, sessionID)
-  if (id) await sh(boxName(id), ["stop", sessionID])
+  if (id) await sh(ctx, id, ["stop", sessionID])
 }

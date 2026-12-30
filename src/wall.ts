@@ -1,13 +1,13 @@
 // The wall keeps an engagement to the internet, its scope and the box's own addresses. A command, or keys typed into a
 // terminal's local program, that names a non-public address or a name resolving to one outside those asks you first,
 // even under auto-accept, and approving adds it to the scope. Web fetches, which run on your computer, are refused
-// instead. The wall reads what the model types, not the scripts it runs: it keeps a model in scope, not a determined one
-// out.
+// instead. Recorded credentials and flags go only to the scope. The wall reads what the model types, not the scripts it
+// runs: it keeps a model in scope, not a determined one out.
 import { lookup } from "node:dns/promises"
 import { isIP, isIPv6 } from "node:net"
 import { basename } from "node:path"
-import { inside, keep, settings } from "./box"
-import { ask, engage, engaged, notice } from "./engagement"
+import { inside, keep, seenAll, settings, writes } from "./box"
+import { ask, cut, engage, engaged, notice } from "./engagement"
 
 type Range = { text: string; lo: bigint; hi: bigint; exact: boolean }
 
@@ -117,10 +117,13 @@ const PRIVATE = ["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169
   (item) => targets(item).ranges[0]!,
 )
 
-/** Whether a range holds an address that isn't the internet's and that the allowed ranges don't cover. */
-function blocked(range: Range, allowed: Range[]) {
+// Every address, the internet's included.
+const EVERYWHERE = targets("::/0").ranges
+
+/** Whether a range holds an address in `parts`, as those that aren't the internet's, that the allowed ranges don't cover. */
+function blocked(range: Range, allowed: Range[], parts: Range[]) {
   const sorted = allowed.toSorted((a, b) => Number(a.lo - b.lo))
-  return PRIVATE.some((part) => {
+  return parts.some((part) => {
     let lo = range.lo > part.lo ? range.lo : part.lo
     const hi = range.hi < part.hi ? range.hi : part.hi
     for (const { lo: from, hi: to } of sorted) if (from <= lo && to >= lo) lo = to + 1n
@@ -205,28 +208,36 @@ const REMOTE =
   /^(ssh|sshpass|nc|ncat|netcat|socat|telnet|evil-winrm|pwncat-cs|penelope|(impacket-)?((ps|smb|wmi|at|dcom)exec|mssqlclient)(\.py)?|mysql|mariadb|psql|sqlplus|redis-cli)$/
 
 /**
- * Asks you before a command, or keys typed into a terminal's local program, reaches what isn't the internet outside the
- * scope and the box's own addresses. In host mode it refuses interfaces other than the lab's, tun0.
+ * What a command line, or keys typed into a terminal, has the box reach outside the scope and the box's own addresses, by
+ * address and by what names resolve to in the box. Only what isn't the internet counts, and not what ssh, or a remote
+ * client the keys are typed into, runs on the far side; when strict, all of it counts, as do the remote clients typed
+ * into the terminal before command `before`. In host mode it refuses interfaces other than the lab's, tun0.
  */
-export async function wall(ctx: any, id: string, name: string, line: string, context: any, terminal?: string) {
-  const text = local(line)
-  const found = targets(text)
+export async function outside(ctx: any, id: string, name: string, line: string, strict: boolean, terminal?: string | number, before = Infinity) {
+  // Keys go where their terminal's command reaches, and where remote clients typed into it before them connect.
+  if (strict && terminal !== undefined)
+    for (const [m, typed] of await seenAll(ctx, id))
+      if (m === Number(terminal) || (typed.terminal === Number(terminal) && m < before && commands(typed.command ?? "").some(([word = ""]) => REMOTE.test(basename(word)))))
+        line += `\n${typed.command ?? ""}`
+  const near = local(line)
+  const found = targets(strict ? `${line}\n${near}` : near)
   const { scope = [], network } = await settings(ctx, id)
   // In VPN mode the box's loopback and interfaces are its own. In host mode they are this computer's, but for the lab's,
   // tun0, and so are they for a box whose mode isn't known.
   const vpn = network === "vpn"
   const { allowed, known } = ofScope(scope)
   if (vpn) allowed.push(...targets("127.0.0.0/8 ::1").ranges)
+  const parts = strict ? EVERYWHERE : PRIVATE
   const interfaces = vpn
     ? []
-    : [...text.matchAll(/(?:^|\s)(?:(?:--interface|--iface|-iface|dev)[\s=]+|-[a-zA-Z]*?[eiI][\s=]*)([\w.:-]+)/g)].map((match) => match[1]!).filter((device) => device !== "tun0")
-  const ranges = found.ranges.filter((range) => blocked(range, allowed))
+    : [...near.matchAll(/(?:^|\s)(?:(?:--interface|--iface|-iface|dev)[\s=]+|-[a-zA-Z]*?[eiI][\s=]*)([\w.:-]+)/g)].map((match) => match[1]!).filter((device) => device !== "tun0")
+  const ranges = found.ranges.filter((range) => blocked(range, allowed, parts))
   const names = found.names.filter((host) => !known.has(host) && !(vpn && host === "localhost"))
   // The internet and the scope pass without asking the box.
-  if (!ranges.length && !names.length && !interfaces.length) return
-  const said = (await inside(name, CHECK, [terminal ?? "", REMOTE.source, ...names, ...known])).stdout.toString().split("\n").map((said) => said.split(" "))
+  if (!ranges.length && !names.length && !interfaces.length) return []
+  const said = (await inside(name, CHECK, [strict ? "" : String(terminal ?? ""), REMOTE.source, ...names, ...known])).stdout.toString().split("\n").map((said) => said.split(" "))
   // Keys typed into a remote client run on the far side.
-  if (said.some(([kind]) => kind === "r")) return
+  if (said.some(([kind]) => kind === "r")) return []
   const addresses = said.filter(([kind]) => kind === "a")
   const resolved = (host: string) => said.filter(([kind, of]) => kind === "n" && of === host).map(([, , address]) => one(address!))
   const slow = (host: string) => said.some(([kind, of]) => kind === "s" && of === host)
@@ -238,23 +249,54 @@ export async function wall(ctx: any, id: string, name: string, line: string, con
   const devices = new Set(addresses.map(([, device]) => device))
   const others = interfaces.filter((device) => device === "any" || devices.has(device))
   if (others.length) throw new Error(`The box shares the user's network, so it works only on the lab's interface, tun0: ${others.join(", ")} is the user's own.`)
-  const outside = [
-    ...new Set([...ranges.filter((range) => blocked(range, allowed)).map((range) => range.text), ...names.filter((host) => slow(host) || resolved(host).some((range) => blocked(range, allowed)))]),
+  return [
+    ...new Set([
+      ...ranges.filter((range) => blocked(range, allowed, parts)).map((range) => range.text),
+      ...names.filter((host) => slow(host) || resolved(host).some((range) => blocked(range, allowed, parts))),
+    ]),
   ]
-  if (!outside.length) return
-  await ask(ctx, context, `${terminal ? "send" : "run"}, adding ${outside.join(", ")} to the scope`, outside)
-  await keep(ctx, id, { scope: [...new Set([...((await settings(ctx, id)).scope ?? []), ...outside])] })
 }
+
+/**
+ * Asks you before a command, or keys typed into a terminal's local program, reaches what isn't the internet outside the
+ * scope and the box's own addresses, and approving adds it to the scope. One that carries a recorded credential or flag
+ * anywhere else, the internet and ssh's far side included, is refused.
+ */
+export async function wall(ctx: any, id: string, name: string, line: string, context: any, terminal?: string) {
+  const leaked = await carried(ctx, id, line)
+  const away = await outside(ctx, id, name, line, leaked.length > 0, terminal)
+  if (!away.length) return
+  if (leaked.length) throw new Error(refusal(leaked, away.join(", ")))
+  await ask(ctx, context, `${terminal ? "send" : "run"}, adding ${away.join(", ")} to the scope`, away)
+  await keep(ctx, id, { scope: [...new Set([...((await settings(ctx, id)).scope ?? []), ...away])] })
+}
+
+// The recorded credentials and flags a text carries, as values any write gave them. Short ones, and a plain word or
+// number like tomcat, Password or 123456, turn up in ordinary commands and searches, and leak little, unless long.
+const plainly = /^([A-Za-z][a-z]*|[A-Z]+|\d+)$/
+async function carried(ctx: any, id: string, text: string) {
+  const entries = (await writes(ctx, id)).flatMap((write) => write.entries)
+  const guarded = (value: string) => value.length >= 16 || (value.length >= 6 && !plainly.test(value))
+  const secrets = entries.filter((entry) => (entry.kind === "credential" || entry.kind === "flag") && guarded(entry.value!) && text.includes(entry.value!))
+  return [...new Set(secrets.map((entry) => `the ${entry.kind} ${entry.name}`))]
+}
+
+const refusal = (leaked: string[], to: string) =>
+  `Refused: this sends ${leaked.join(" and ")} from the record to ${to}, outside the scope. Recorded credentials and flags go only to the scope.`
 
 /**
  * Permission hook: an engagement's web fetches run on your computer, so they reach only the internet, and in host mode,
  * where your computer is on the lab's network, the scope. In VPN mode the lab is behind the box's tunnel, and its
- * addresses on your computer are someone else's.
+ * addresses on your computer are someone else's. A fetch carrying a recorded credential or flag reaches only the scope,
+ * and a web search, which goes to a search engine, never carries one.
  */
 export async function fetching(ctx: any, event: any) {
-  if (event.action !== "webfetch") return
+  if (event.action !== "webfetch" && event.action !== "websearch") return
   const id = await engaged(ctx, event.sessionID)
   if (!id) return
+  const leaked = await carried(ctx, id, String(event.resources[0]))
+  const deny = (message: string) => Object.assign(event, { effect: "deny", message })
+  if (event.action === "websearch") return leaked.length ? deny(refusal(leaked, "a search engine")) : undefined
   const { scope = [], network } = await settings(ctx, id)
   const host = network === "host"
   const { allowed, known } = ofScope(host ? scope : [])
@@ -262,23 +304,27 @@ export async function fetching(ctx: any, event: any) {
   const url = new URL(event.resources[0])
   const { ranges, names } = targets(`${url.protocol}//${url.host}`)
   const found = await Promise.all(names.filter((host) => !known.has(host)).map((host) => lookup(host, { all: true }).catch(() => undefined)))
+  const reaches = (parts: Range[]) => [...ranges, ...found.flat().map((address) => one(address!.address))].some((range) => blocked(range, allowed, parts))
   // A name this computer can't look up may still be reached, as through a proxy, so it counts as not the internet.
-  if (found.includes(undefined) || [...ranges, ...found.flat().map((address) => one(address!.address))].some((range) => blocked(range, allowed))) {
-    event.effect = "deny"
+  if (found.includes(undefined) || reaches(PRIVATE)) {
     const where = host ? "the internet and this engagement's scope" : "the internet: the lab is reached through the box"
-    event.message = `Web fetches run on the user's computer and reach only ${where}. Fetch ${url.hostname} from the box with run.`
-  }
+    deny(`Web fetches run on the user's computer and reach only ${where}. Fetch ${url.hostname} from the box with run.`)
+  } else if (leaked.length && reaches(EVERYWHERE)) deny(refusal(leaked, url.hostname))
 }
 
 /**
- * Prompt hook: a root session on our agent becomes an engagement, whose scope is what your first message naming targets
- * names, unless /scope named it first. The prompts a lead writes its sub-agents never set it.
+ * Prompt hook: a root session on our agent becomes an engagement. Your first message naming targets is its goal, and
+ * what it names its scope, unless /scope named it first. The prompts a lead writes its sub-agents set neither.
  */
 export async function scoped(ctx: any, event: { sessionID: string; prompt: { text?: string } }) {
   const id = await engage(ctx, event.sessionID)
-  if (!id || (await ctx.session.get({ sessionID: event.sessionID })).parentID || (await settings(ctx, id)).scope?.length) return
-  const scope = scopeOf(event.prompt.text ?? "")
+  if (!id || (await ctx.session.get({ sessionID: event.sessionID })).parentID) return
+  const text = event.prompt.text ?? ""
+  const scope = scopeOf(text)
   if (!scope.length) return
+  const kept = await settings(ctx, id)
+  if (kept.goal === undefined) await keep(ctx, id, { goal: cut(text, 1000) })
+  if (kept.scope?.length) return
   await keep(ctx, id, { scope })
   // Shown, as the message may also name what to keep away from, which takes /scope to leave out.
   const list = scope.join(", ")

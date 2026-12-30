@@ -1,6 +1,8 @@
 // An engagement is a session started with the OpenSploit agent, and every session in it. The tag in its metadata names
 // its box, and V2 copies a session's metadata and permissions into the sub-agents it starts and the forks it makes, so a
 // fork carries on in the box its conversation used.
+import { stripVTControlCharacters } from "node:util"
+
 export const AGENT = "opensploit"
 
 // OpenCode's file tools, wrapped to work on the box's files. The wrap adds this note to a tool's description, and every
@@ -8,11 +10,14 @@ export const AGENT = "opensploit"
 export const FILES = ["read", "write", "edit", "patch", "glob", "grep"]
 export const NOTE = "\n\nIn an OpenSploit engagement, this works on the files in the Kali box, where relative paths start in /root/work and ~ is /root."
 
-// What an engagement is offered: the box, the wrapped file tools, and OpenCode's tools that change nothing on your
-// computer. The rest is left out, and V2 refuses calls to tools a request doesn't offer. Your own permission settings
-// decide whether these ask, but the box's files never ask, though a deny in your settings still blocks them. By default
-// V2 lets web fetches through, and the wall keeps them to the internet and the scope.
-const OFFERED = ["run", "send", "question", "subagent", "skill", "webfetch", "websearch", ...FILES]
+// The plugin's own tools, which only an engagement has.
+const OURS = ["run", "send", "record"]
+
+// What an engagement is offered: the box, the record, the wrapped file tools, and OpenCode's tools that change nothing on
+// your computer. The rest is left out, and V2 refuses calls to tools a request doesn't offer. Your own permission
+// settings decide whether these ask, but the box's files never ask, though a deny in your settings still blocks them. By
+// default V2 lets web fetches through, and the wall keeps them to the internet and the scope.
+const OFFERED = [...OURS, "question", "subagent", "skill", "webfetch", "websearch", ...FILES]
 
 /** The engagement's box id, which is the id of the session that started it, or undefined for any other session. */
 export async function engaged(ctx: any, sessionID: string): Promise<string | undefined> {
@@ -62,8 +67,25 @@ async function hold(ctx: any, session: any, box: string) {
   })
 }
 
+/** Text cut to a length, marked as cut. */
+export const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most)}…` : text)
+
 // The data can't close its own tag, whatever its case or spacing.
 export const data = (text: string) => `<data>\n${text.replace(/<(?=\s*\/\s*data)/gi, "&lt;")}\n</data>`
+
+/**
+ * Text as a terminal leaves it, for the model to read and proofs to quote: without colours or other control codes, with
+ * Windows line ends, and of a line rewritten with carriage returns, as by a progress bar, only what the last one left.
+ */
+export const plain = (text: string) =>
+  stripVTControlCharacters(text)
+    .split("\n")
+    .map((line) => {
+      const ended = line.replace(/\r+$/, "")
+      return ended.slice(ended.lastIndexOf("\r") + 1).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "")
+    })
+    .join("\n")
+
 const asData = (parts: any[]) => parts.map((part) => (part.type === "text" ? { ...part, text: data(part.text) } : part))
 // A tool's result as V2 hands it to the model: one text, parts when there are images or several, or an error, whose
 // message can quote a file, as edit's does when the text to replace nearly matches.
@@ -81,8 +103,8 @@ const UNTAGGED = ["question", "skill", "run", "send"]
 /**
  * Context hook: an engagement is offered only what is above, and a file tool only while its wrap holds. Its tools' and
  * sub-agents' results reach the model as data, as they may carry a target's words. Other sessions get everything but
- * run and send, with OpenCode's file tools as they were, and our agent gets nothing in a session never tagged, as when
- * it is the default agent of a headless run.
+ * our tools, with OpenCode's file tools as they were, and our agent gets nothing in a session never tagged, as when it
+ * is the default agent of a headless run.
  */
 export async function offer(ctx: any, event: { sessionID: string; agent: string; tools: Record<string, any>; messages: any[] }) {
   const engagement = await engaged(ctx, event.sessionID)
@@ -90,7 +112,7 @@ export async function offer(ctx: any, event: { sessionID: string; agent: string;
   const sub = engagement && (await ctx.session.get({ sessionID: event.sessionID })).parentID
   for (const [name, tool] of Object.entries(event.tools)) {
     const lost = FILES.includes(name) && !tool.description?.includes(NOTE)
-    if (engagement ? !OFFERED.includes(name) || lost || (sub && name === "subagent") : name === "run" || name === "send" || event.agent === AGENT)
+    if (engagement ? !OFFERED.includes(name) || lost || (sub && name === "subagent") : OURS.includes(name) || event.agent === AGENT)
       delete event.tools[name]
     else if (!engagement && FILES.includes(name)) {
       tool.description = tool.description?.replace(NOTE, "")

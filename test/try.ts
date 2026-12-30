@@ -57,8 +57,9 @@ try {
   const steps = session.messages.filter((message: any) => message.type === "assistant")
   const calls = steps.flatMap((message: any) => message.content.filter((part: any) => part.type === "tool"))
   const replies = steps.flatMap((message: any) => message.content.filter((part: any) => part.type === "text").map((part: any) => part.text))
-  // Commands that outlive run's wait bring their output in exit notices.
-  const notices = session.messages.filter((message: any) => message.type === "synthetic").map((message: any) => message.text)
+  // Commands that outlive run's wait bring their output in exit notices. The record's messages quote what the model
+  // recorded, which proves nothing here.
+  const notices = session.messages.filter((message: any) => message.type === "synthetic" && message.text.startsWith("Terminal t")).map((message: any) => message.text)
   const outputs = JSON.stringify([...calls.map((call: any) => call.state.content ?? call.state.error), ...notices])
   // A failed model call has no token counts.
   const cached = steps.map((message: any) => {

@@ -10,15 +10,22 @@ export const PLUGIN = join(import.meta.dir, "..")
 /** One model turn: text ends the turn; tool calls run, then the model gets another turn. */
 export type Step = string | { tool: string; input: Record<string, unknown> }[]
 
-/** A fake OpenAI-style model that plays `steps` in order and keeps every request it answered. */
-export function scriptedModel(steps: Step[]) {
+/**
+ * A fake OpenAI-style model that plays `steps` in order and keeps every request it answered. A sub-agent whose prompt
+ * holds a key of `agents` plays that key's steps instead, as sub-agents run alongside their lead.
+ */
+export function scriptedModel(steps: Step[], agents: Record<string, Step[]> = {}) {
   const requests: any[] = []
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(request) {
-      requests.push(await request.json())
-      const step = steps.shift() ?? "Done."
+      const body: any = await request.json()
+      requests.push(body)
+      // V2 starts a sub-agent's prompt with "You are a subagent".
+      const prompt = JSON.stringify(body.messages.find((message: any) => message.role === "user" && JSON.stringify(message.content).includes("You are a subagent")) ?? "")
+      const own = Object.keys(agents).find((text) => prompt.includes(text))
+      const step = (own ? agents[own]! : steps).shift() ?? "Done."
       if (typeof step === "string") return reply({ content: step }, "stop")
       const calls = step.map((call, index) => ({
         index,

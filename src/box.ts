@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { homedir, tmpdir } from "node:os"
 import { basename, join, resolve } from "node:path"
 import { engage, engaged, notice } from "./engagement"
+import type { Write } from "./record"
 
 // A locally built image can stand in, to try it before it is published.
 export const IMAGE =
@@ -26,11 +27,48 @@ const contexts = new Map<string, string>() // each box's Docker context, by name
 
 /**
  * What the plugin keeps about an engagement, by its box's id: only the plugin and your commands change it. Its box's
- * network mode, and the label of the VPN file the box has, are set when the box is made and when it starts.
+ * network mode, and the label of the VPN file the box has, are set when the box is made and when it starts. The goal is
+ * your first message naming targets.
  */
-type Settings = { scope?: string[]; vpn?: string; context?: string; network?: "host" | "vpn"; tunnel?: string }
+type Settings = { scope?: string[]; goal?: string; vpn?: string; context?: string; network?: "host" | "vpn"; tunnel?: string }
 export const settings = async (ctx: any, id: string): Promise<Settings> => (await ctx.storage.get(`box:${id}`)) ?? {}
 export const keep = async (ctx: any, id: string, change: Settings) => ctx.storage.set(`box:${id}`, { ...(await settings(ctx, id)), ...change })
+
+/** Every value kept under a prefix, in key order. */
+async function scan(ctx: any, prefix: string) {
+  const found: { key: string; value: any }[] = []
+  for (let after: string | undefined; ; ) {
+    const page = await ctx.storage.scan({ prefix, after, limit: 1000 })
+    found.push(...page.entries)
+    if (!(after = page.next)) return found
+  }
+}
+
+/** The engagement's record, as the record tool wrote it: each write, oldest first. */
+export const writes = async (ctx: any, id: string): Promise<Write[]> => (await scan(ctx, `rec:${id}:`)).map((entry) => entry.value)
+
+let last = 0
+/**
+ * Adds a write to the engagement's record, numbered by the time it lands. The record tool lands one at a time, so a read
+ * of the record never sees a write without those before it, and an agent shown the record up to one write has seen them
+ * all.
+ */
+export function land(ctx: any, id: string, write: Omit<Write, "at">) {
+  const at = (last = Math.max(Date.now(), last + 1))
+  return ctx.storage.set(`rec:${id}:${String(at).padStart(15, "0")}`, { ...write, at })
+}
+
+/**
+ * What the plugin saw of command n, the proof check's ground: its text, or the keys and the terminal they were typed
+ * into, and its log's size and fingerprint when its output was last shown. Kept on this computer, out of the box's reach.
+ */
+export type Seen = { command?: string; terminal?: number; size: number; hash: string }
+export const seen = (ctx: any, id: string, n: string | number): Promise<Seen | undefined> => ctx.storage.get(`out:${id}:${n}`)
+export const see = async (ctx: any, id: string, n: string, update: Partial<Seen>) =>
+  ctx.storage.set(`out:${id}:${n}`, { ...(await seen(ctx, id, n)), ...update })
+/** What the plugin saw of every command, by number. */
+export const seenAll = async (ctx: any, id: string) =>
+  new Map<number, Seen>((await scan(ctx, `out:${id}:`)).map(({ key, value }) => [Number(key.slice(`out:${id}:`.length)), value]))
 
 /** Runs docker, returning its output. Exit code 3 is a box script's own failure, with a message for the model. */
 async function docker(args: string[], context?: string, stdin: string | Buffer = "") {
@@ -68,14 +106,17 @@ export const exec = (name: string, script: string, args: string[], stdin?: strin
 export const inside = (name: string, script: string, args: string[], stdin?: string | Buffer) =>
   exec(name, `touch /root/.opensploit/last-command 2>/dev/null\n${script}`, args, stdin)
 
-/** The engagement's box's name, which its volume shares. */
+/** Writes a file in a box, with the folders it is in. */
+export const put = (name: string, path: string, bytes: string | Buffer) => inside(name, 'mkdir -p -- "$(dirname -- "$1")" && cat > "$1" || exit 3', [path], bytes)
+
+/** The engagement's box's name, which its volume shares, and the engagement a box's name names. */
 export const boxName = (id: string) => PREFIX + id
 
-/** This OpenCode's running boxes. */
+/** The engagements whose boxes this OpenCode has running. */
 export async function running(ctx: any) {
-  const names = await lines(["ps", "--filter", `label=${OWNER}`, "--format", "{{.Names}}"])
-  const kept = await Promise.all(names.map((name) => ctx.storage.get(`box:${name.slice(PREFIX.length)}`)))
-  return names.filter((_, i) => kept[i])
+  const ids = (await lines(["ps", "--filter", `label=${OWNER}`, "--format", "{{.Names}}"])).map((name) => name.slice(PREFIX.length))
+  const kept = await Promise.all(ids.map((id) => ctx.storage.get(`box:${id}`)))
+  return ids.filter((_, i) => kept[i])
 }
 
 /** The engagement's box, started. Calls made together share one start: Docker reserves a name before the box exists. */
@@ -112,9 +153,9 @@ async function start(ctx: any, id: string, sessionID: string) {
   // One tunnel per VPN file, as a VPN server may let each login connect once: running boxes with this one drop theirs.
   if (label)
     for (const other of await running(ctx))
-      if (other !== name && (await settings(ctx, other.slice(PREFIX.length))).tunnel === label) {
-        await docker(["kill", "-s", "USR1", other]).catch(() => {})
-        notice(ctx, other.slice(PREFIX.length), "VPN stopped", "This engagement's VPN tunnel stopped, as another engagement's box started with the same VPN file. The user brings it back here with /vpn <file>.")
+      if (other !== id && (await settings(ctx, other)).tunnel === label) {
+        await docker(["kill", "-s", "USR1", boxName(other)]).catch(() => {})
+        notice(ctx, other, "VPN stopped", "This engagement's VPN tunnel stopped, as another engagement's box started with the same VPN file. The user brings it back here with /vpn <file>.")
       }
   await docker(["start", name], contexts.get(name))
   // The watchdog brings the tunnel up as the box starts, and commands wait for it, or they would miss the lab.
@@ -191,12 +232,7 @@ export function sweep(ctx: any) {
 
 async function clean(ctx: any) {
   // This OpenCode's engagements, in any Docker context: those it keeps settings for.
-  const ids = new Set<string>()
-  for (let after: string | undefined; ; ) {
-    const page = await ctx.storage.scan({ prefix: "box:", after })
-    for (const entry of page.entries) ids.add(entry.key.slice(4))
-    if (!(after = page.next)) break
-  }
+  const ids = new Set((await scan(ctx, "box:")).map((entry) => entry.key.slice(4)))
   // Only a session that is surely gone counts, not one OpenCode failed to read.
   const gone = new Set<string>()
   for (const id of ids)
@@ -207,12 +243,14 @@ async function clean(ctx: any) {
     for (const session of page.data) gone.delete(session.metadata?.opensploit)
     if (!(cursor = page.cursor?.next)) break
   }
-  // Each box and volume, then what the plugin keeps about it, which names the box's Docker context. Safe to repeat.
+  // Each box and volume, then what the plugin keeps about it, its settings last, as they name the box's Docker context.
+  // Safe to repeat.
   for (const id of gone) {
     const { context } = await settings(ctx, id)
     await docker(["rm", "-f", boxName(id)], context).catch(() => {})
-    if (await docker(["volume", "rm", boxName(id)], context).then(() => true, (error) => /no such volume/i.test(error.message)))
-      await ctx.storage.remove(`box:${id}`)
+    if (!(await docker(["volume", "rm", boxName(id)], context).then(() => true, (error) => /no such volume/i.test(error.message)))) continue
+    for (const { key } of [...(await scan(ctx, `rec:${id}:`)), ...(await scan(ctx, `out:${id}:`))]) await ctx.storage.remove(key)
+    await ctx.storage.remove(`box:${id}`)
   }
 }
 

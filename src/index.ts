@@ -4,6 +4,7 @@ import { download, pull, sweep, vpn } from "./box"
 import { AGENT, offer } from "./engagement"
 import { evaluate, wrap } from "./files"
 import prompt from "./prompt.txt" with { type: "text" }
+import { record, remind, step } from "./record"
 import { idle, rearm, run, send, stop } from "./terminal"
 import { fetching, scoped, scoper } from "./wall"
 
@@ -25,6 +26,7 @@ export default {
     await ctx.tool.transform((tools: any) => {
       tools.add(run(ctx))
       tools.add(send(ctx))
+      tools.add(record(ctx))
       wrap(ctx, tools)
     })
     await ctx.command.transform((editor: any) => [scoper, vpn, download].forEach((command) => editor.add(command(ctx))))
@@ -34,7 +36,15 @@ export default {
     })
     await ctx.session.hook("prompt", (event: any) => scoped(ctx, event))
     for (const hook of ["context", "compaction", "generate"]) await ctx.session.hook(hook, (event: any) => offer(ctx, event))
-    await ctx.session.hook("experimental.idle", (event: any) => idle(ctx, event))
+    // A hook that fails fails the agent's step, and the record's messages are worth less than the step.
+    await ctx.session.hook("experimental.step", (event: any) => step(ctx, event).catch(() => {}))
+    // A lead about to stop is held open for its commands, else reminded of the record. One waiting on its sub-agents may
+    // stop, as V2 wakes it when they finish. Sub-agents stop freely: V2 hands the lead their result each time they stop,
+    // and their notices wake them again.
+    await ctx.session.hook("experimental.idle", async (event: any) => {
+      if (event.background.some((job: any) => job.kind === "subagent") || (await ctx.session.get({ sessionID: event.sessionID })).parentID) return
+      if (!(await idle(ctx, event))) await remind(ctx, event).catch(() => {})
+    })
     ;(async () => {
       for await (const event of ctx.event.subscribe({ types: ["session.execution.interrupted", "session.deleted"] })) {
         // Esc stops every command the session has running in its box, those left running in earlier turns included.
