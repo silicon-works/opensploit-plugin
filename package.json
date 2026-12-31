@@ -1,18 +1,19 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
-  "name": "@opensploit/core",
-  "version": "0.2.1",
-  "description": "Autonomous penetration testing plugin for OpenCode",
+  "name": "opensploit",
+  "version": "1.0.0",
+  "description": "Open-source offensive security agent for OpenCode: its own Kali box, your scope, proof for every claim",
   "type": "module",
   "license": "MIT",
   "keywords": [
+    "opencode",
+    "opencode-plugin",
     "opensploit",
     "pentest",
     "penetration-testing",
+    "offensive-security",
     "security",
-    "mcp",
-    "opencode",
-    "plugin",
+    "kali-linux",
     "ai-agent"
   ],
   "bugs": "https://github.com/silicon-works/opensploit-plugin/issues",
@@ -26,53 +27,17 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./server": "./src/index.ts"
+    "./tui": "./src/tui.tsx"
   },
   "files": [
-    "src",
-    "dist"
+    "src"
   ],
   "scripts": {
-    "typecheck": "tsc --noEmit",
-    "build": "tsc",
-    "test": "bun test"
-  },
-  "dependencies": {
-    "@lancedb/lancedb": "^0.27.2",
-    "@modelcontextprotocol/sdk": "^1.29.0",
-    "apache-arrow": "^21.1.0",
-    "js-yaml": "4.1.0",
-    "zod": "4.1.8"
-  },
-  "peerDependencies": {
-    "@opencode-ai/plugin": ">=1.4.0",
-    "@opentui/core": ">=0.2.0",
-    "@opentui/solid": ">=0.2.0",
-    "solid-js": ">=1.9.10",
-    "effect": ">=4.0.0-beta.46"
-  },
-  "peerDependenciesMeta": {
-    "@opentui/core": {
-      "optional": true
-    },
-    "@opentui/solid": {
-      "optional": true
-    },
-    "solid-js": {
-      "optional": true
-    }
+    "typecheck": "tsc",
+    "test": "bun test --parallel=4"
   },
   "devDependencies": {
-    "@opencode-ai/plugin": "1.4.3",
-    "@opentui/core": "0.2.15",
-    "@opentui/solid": "0.2.15",
-    "solid-js": "1.9.10",
-    "@types/js-yaml": "4.0.9",
     "@types/bun": "latest",
-    "effect": "4.0.0-beta.66",
     "typescript": "5.8.2"
-  },
-  "engines": {
-    "opencode": ">=1.4.0"
   }
 }

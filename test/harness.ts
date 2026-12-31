@@ -1,4 +1,5 @@
 import { $ } from "bun"
+import { afterAll } from "bun:test"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -6,6 +7,21 @@ import { IMAGE, network, ownerOf } from "../src/box"
 
 // The package itself, loaded the way an install loads it.
 export const PLUGIN = join(import.meta.dir, "..")
+
+/** curl, connecting to a closed port in the box whatever address its URL names, as tests send nothing off this computer. */
+export const curl = "curl -s --connect-to ::127.0.0.1:1"
+
+/** The names of the tools a request offered. */
+export const tools = (request: any): string[] => request.tools.map((tool: any) => tool.function.name).sort()
+
+/** Steps to run, in order, once the calling file's tests are done. */
+export function cleanups() {
+  const steps: (() => unknown)[] = []
+  afterAll(async () => {
+    for (const step of steps) await step()
+  })
+  return steps
+}
 
 /** One model turn: text ends the turn; tool calls run, then the model gets another turn. */
 export type Step = string | { tool: string; input: Record<string, unknown> }[]
@@ -96,6 +112,7 @@ export function sandbox(config: Record<string, unknown>) {
   return {
     project,
     env,
+    opencode,
     owner,
     /**
      * Runs one prompt headless, as `opencode run` does, on the OpenSploit agent unless another is given, in a fork of the
@@ -103,7 +120,7 @@ export function sandbox(config: Record<string, unknown>) {
      */
     run: (prompt: string, options: { auto?: boolean; agent?: string; fork?: boolean; session?: string } = {}) =>
       opencode([
-        "run", ...where, "--title", "test", "--agent", options.agent ?? "opensploit",
+        "run", ...where, "--title", "test", "--agent", options.agent ?? "openSploit",
         ...(options.auto ? ["--auto"] : []), ...(options.fork ? ["--continue", "--fork"] : []), ...(options.session ? ["--session", options.session] : []),
         prompt,
       ]),
@@ -139,7 +156,9 @@ export function sandbox(config: Record<string, unknown>) {
     async remove() {
       server?.kill("SIGKILL")
       await $`docker rm -f ${await boxes(true).catch(() => [])}`.quiet().nothrow()
-      await $`docker volume prune -af --filter label=${owner}`.quiet().nothrow()
+      // Not a prune, which Docker refuses while another runs, as test files run side by side.
+      const volumes = (await $`docker volume ls -q --filter label=${owner}`.quiet().nothrow().text()).split("\n").filter(Boolean)
+      if (volumes.length) await $`docker volume rm ${volumes}`.quiet().nothrow()
       rmSync(root, { recursive: true, force: true })
     },
   }
@@ -168,7 +187,9 @@ export async function lab() {
     flag,
     /**
      * A VPN server of either kind in front of the lab, which a VPN-mode box reaches as it reaches the internet, and its
-     * client file in `folder`. A box connected to it is 10.13.37.2, and the server's 10.13.37.1 is its DNS.
+     * client file in `folder`. A box connected to it is 10.13.37.2, and the server's 10.13.37.1 is its DNS. OpenVPN's,
+     * which runs with a real model use, takes all the box's traffic and passes on only the lab's, so nothing the model
+     * does in the box reaches anything outside this computer.
      */
     async vpn(kind: "wireguard" | "openvpn", folder: string) {
       const port = kind === "wireguard" ? "51820/udp" : "1194/udp"
@@ -191,8 +212,16 @@ export async function lab() {
         openvpn: String.raw`cd /etc/openvpn
           for side in server client; do openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 -subj /CN=$side -keyout $side.key -out $side.crt &>/dev/null; done
           print() { openssl x509 -noout -fingerprint -sha256 -in $1.crt | cut -d= -f2; }
-          route=$(python3 -c 'import ipaddress, sys; n = ipaddress.ip_network(sys.argv[1]); print(n.network_address, n.netmask)' $3)
-          printf 'dev tun\nport 1194\nproto udp\ntopology subnet\nserver 10.13.37.0 255.255.255.0\npush "route %s"\npush "dhcp-option DNS 10.13.37.1"\ncert server.crt\nkey server.key\ndh none\npeer-fingerprint %s\n' "$route" $(print client) >server.conf
+          printf 'dev tun\nport 1194\nproto udp\ntopology subnet\nserver 10.13.37.0 255.255.255.0\npush "redirect-gateway def1"\npush "dhcp-option DNS 10.13.37.1"\ncert server.crt\nkey server.key\ndh none\npeer-fingerprint %s\n' $(print client) >server.conf
+          iptables -A FORWARD -d $3 -j ACCEPT && iptables -A FORWARD -s $3 -j ACCEPT && iptables -A FORWARD -j REJECT || exit
+          # Its DNS knows no names, and says so at once, as lookups that hang have the wall ask.
+          python3 -c 'if 1:
+            import socket
+            dns = socket.socket(type=socket.SOCK_DGRAM)
+            dns.bind(("", 53))
+            while True:
+              query, asker = dns.recvfrom(512)
+              dns.sendto(query[:2] + b"\x81\x83" + query[4:6] + bytes(4) + query[10:], asker)' &>/dev/null &
           openvpn --config server.conf --daemon --log /tmp/openvpn.log
           printf 'client\ndev tun\nproto udp\nremote %s %s\nnobind\npeer-fingerprint %s\n<cert>\n%s\n</cert>\n<key>\n%s\n</key>\n' $1 $2 $(print server) "$(cat client.crt)" "$(cat client.key)"`,
       }
@@ -200,6 +229,8 @@ export async function lab() {
       writeFileSync(file, await $`docker exec ${server} bash -c ${scripts[kind]} vpn ${endpoint} ${subnet}`.text())
       return file
     },
+    /** Runs a command on the lab's machine. */
+    exec: (command: string) => $`docker exec ${name} sh -c ${command}`.quiet().nothrow(),
     /** Has the lab connect to a box's tunnel address and send a line, as a target calls back, once the box listens. */
     callBack: (port: number, line: string) =>
       $`docker exec -d ${name} sh -c ${`for i in $(seq 120); do echo ${line} | nc -w 2 10.13.37.2 ${port} && break; sleep 1; done`}`.quiet(),

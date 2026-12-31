@@ -1,94 +1,35 @@
 /** @jsxImportSource @opentui/solid */
-import type { TuiPlugin, TuiPluginModule } from "@opencode-ai/plugin/tui"
-import { createSignal } from "solid-js"
-import { toggleUltrasploit, isUltrasploitEnabled } from "./hooks/ultrasploit"
-import { createUltrasploitPostProcess } from "./tui-rainbow"
-import { OpenSploitLogo } from "./tui-logo"
+// The engagement in OpenCode's sidebar: its scope, how much is open, and each claim, with a tick once it is proven and a
+// second once it is re-verified. The plugin's other half keeps this in the metadata of the lead's session, which
+// OpenCode's screen follows.
+import { For, Show } from "solid-js"
 
-const tui: TuiPlugin = async (api, options, meta) => {
-  // Restore state from kv on load
-  const saved = api.kv.get<boolean>("opensploit.ultrasploit", false)
-  if (saved) {
-    const { setUltrasploit } = await import("./hooks/ultrasploit")
-    setUltrasploit(true)
-  }
-
-  // Reactive signal tracks ultrasploit state for the sidebar indicator
-  const [ultrasploitActive, setUltrasploitActive] = createSignal(
-    saved || isUltrasploitEnabled(),
-  )
-
-  api.command.register(() => [
-    {
-      title: "Toggle Ultrasploit mode",
-      value: "opensploit.ultrasploit",
-      category: "OpenSploit",
-      description: "Auto-approve all permission requests for fast iteration",
-      slash: {
-        name: "ultrasploit",
-      },
-      onSelect() {
-        const nowEnabled = toggleUltrasploit()
-        setUltrasploitActive(nowEnabled)
-        api.kv.set("opensploit.ultrasploit", nowEnabled)
-        api.ui.toast({
-          variant: nowEnabled ? "warning" : "info",
-          title: "Ultrasploit",
-          message: nowEnabled
-            ? "Enabled — all permissions auto-approved"
-            : "Disabled",
-        })
-      },
-    },
-  ])
-
-  // Replace OpenCode logo with OpenSploit logo
-  api.slots.register({
-    order: 0,
-    slots: {
-      home_logo() {
-        return (
-          <OpenSploitLogo
-            textMuted={api.theme.current.textMuted}
-            text={api.theme.current.text}
-            background={api.theme.current.background}
-          />
-        )
-      },
-      sidebar_footer() {
-        if (!ultrasploitActive()) return null
-        return (
-          <text fg={api.theme.current.warning}>
-            <b>{"\u26A1"} ULTRASPLOIT</b>
-          </text>
-        )
-      },
-    },
-  })
-
-  // Override terminal title from "OpenCode" to "OpenSploit"
-  api.renderer.setTerminalTitle("OpenSploit")
-
-  // Re-assert title on session changes (OpenCode resets to "OpenCode")
-  api.event.on("session.updated", () => {
-    api.renderer.setTerminalTitle("OpenSploit")
-  })
-  api.event.on("session.created", () => {
-    api.renderer.setTerminalTitle("OpenSploit")
-  })
-
-  // Rainbow post-processor: colors "ultrasploit" text everywhere on screen
-  const postProcess = createUltrasploitPostProcess()
-  api.renderer.addPostProcessFn(postProcess)
-
-  api.lifecycle.onDispose(() => {
-    api.renderer.removePostProcessFn(postProcess)
-  })
-}
-
-const plugin: TuiPluginModule = {
+export default {
   id: "opensploit",
-  tui,
+  setup(context: any) {
+    const { data, theme } = context
+    context.ui.slot({
+      append: "sidebar.content",
+      render: (props: { sessionID: string }) => {
+        const panel = () => data.session.get(data.session.root(props.sessionID))?.metadata?.opensploitPanel
+        return (
+          <Show when={panel()}>
+            <box>
+              <text fg={theme.text.base}>
+                <b>Engagement</b>
+              </text>
+              <For each={panel().about}>{(line: string) => <text fg={theme.text.muted}>{line}</text>}</For>
+              <For each={panel().claims}>
+                {(claim: { ticks: number; text: string }) => (
+                  <text fg={claim.ticks ? theme.text.feedback.success.base : theme.text.muted}>
+                    {"✓".repeat(claim.ticks) || "?"} {claim.text}
+                  </text>
+                )}
+              </For>
+            </box>
+          </Show>
+        )
+      },
+    })
+  },
 }
-
-export default plugin

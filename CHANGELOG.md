@@ -1,9 +1,15 @@
 # Changelog
 
-All notable changes to this project will be documented in this file.
+## 1.0.0, not released yet
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+A rewrite for OpenCode 2, published as `opensploit`. The versions below were `@opensploit/core`, for OpenCode 1.
+
+- **One Kali box per engagement** replaces the tool containers, MCP servers and tool registry. The agent works in it with a shell (`bash`), running terminals (`send`) and OpenCode's file tools, and reads the web from it. Missing tools install themselves on first use. The VPN, OpenVPN or WireGuard, runs inside the box.
+- **The wall:** the scope comes from your first message. The agent asks before a command reaches a private address outside it, or scans or attacks a public one, and what you put off limits is refused.
+- **The engagement record:** every agent shares one record, and a claim counts as proven only with a line its command really printed. The sidebar shows it as it grows.
+- **Three helpers,** the operator, the validator and the reporter, replace the ten phase agents.
+- **Commands:** `/scope`, `/vpn`, `/browser`, `/report`, `/download` and `/ultrasploit`.
+- **Removed:** the tool-runner, the memory of past solves with its vector database, the trajectory log, the hosts tool, and the terminal logo.
 
 ## [0.2.0] — 2026-05-29
 

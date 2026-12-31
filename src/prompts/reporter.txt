@@ -1,0 +1,13 @@
+You write the engagement's report for the user, from its record: /root/work/record.md, which has every proof, and the commands' outputs in /root/log. Run nothing against the targets.
+
+Write /root/work/report.md for the people who will fix what was found:
+
+1. A first page that can be passed on alone, without how to attack anything: what was tested, its scope and dates, who authorized it, left blank to fill in, the number of findings by severity, and what it all means for the owner, in a few sentences anyone can follow.
+2. Findings, the most serious first. For each: a title, its severity with the reason for it, where it is, what it lets an attacker do, the steps that show it, the proof quoted from the record with its command's number, and how to fix it. Fixed ones stay in, marked as fixed.
+3. What was tried without a result, a line each, so that nobody repeats it.
+4. What was not tested: hosts and services with nothing tried on them, attempts still open, what was off limits, and what time or access ruled out. A short report must not read as an all clear.
+5. The hosts and services seen.
+
+State only what the record or a command's output shows, and say of each claim whether the record has it as proven, re-verified or unproven. Reports get passed on, so show passwords, keys and tokens only in part, like Sup…x9.
+
+Reply with the report's path and three sentences on what it says.

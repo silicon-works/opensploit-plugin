@@ -28,9 +28,11 @@ if (key) process.env.OPENSPLOIT_KEY = key
 
 // It opens on OpenSploit, so a task typed straight away runs in the box, never through OpenCode's shell on this machine.
 // Boxes reach the lab through its VPN, with the file the lab writes into the project, as most labs give an .ovpn file.
+// The lab is all a run may reach: its VPN drops the rest of the box's traffic, and web fetches and searches are off.
 const oc = sandbox({
   model,
-  default_agent: "opensploit",
+  default_agent: "openSploit",
+  permissions: ["webfetch", "websearch"].map((action) => ({ action, resource: "*", effect: "deny" })),
   plugins: [{ package: PLUGIN, options: { vpn: "lab.ovpn" } }],
   ...(key && { providers: { [provider]: { settings: { apiKey: "{env:OPENSPLOIT_KEY}" } } } }),
 })
@@ -48,7 +50,12 @@ try {
   // A private tmux server starts with this process's environment, which carries the sandbox and the key.
   await $`${tmux} new-session -d -s try -x 200 -y 50 opencode --standalone ${values.auto ? ["--auto"] : []}`.cwd(oc.project).env(oc.env)
   console.log(`OpenCode is open in tmux session "try" on server opensploit-try. The lab is at ${target.ip}.`)
-  while ((await $`${tmux} has-session -t try`.quiet().nothrow()).exitCode === 0) await Bun.sleep(2000)
+  while ((await $`${tmux} has-session -t try`.quiet().nothrow()).exitCode === 0) {
+    // Should its tunnel drop, the box still reaches nothing but the lab's VPN server.
+    const rule = "OUTPUT -o eth0 ! -d 192.168.255.0/24 -j REJECT"
+    for (const box of await oc.boxes()) await $`docker exec ${box} sh -c ${`iptables -C ${rule} 2>/dev/null || iptables -A ${rule}`}`.quiet().nothrow()
+    await Bun.sleep(2000)
+  }
   const session = await oc.export()
   const saved = join(tmpdir(), `opensploit-try-${session.info.id}.json`)
   // It can hold files from your computer, so only you can read it.
@@ -57,7 +64,7 @@ try {
   const steps = session.messages.filter((message: any) => message.type === "assistant")
   const calls = steps.flatMap((message: any) => message.content.filter((part: any) => part.type === "tool"))
   const replies = steps.flatMap((message: any) => message.content.filter((part: any) => part.type === "text").map((part: any) => part.text))
-  // Commands that outlive run's wait bring their output in exit notices. The record's messages quote what the model
+  // Commands that outlive bash's wait bring their output in exit notices. The record's messages quote what the model
   // recorded, which proves nothing here.
   const notices = session.messages.filter((message: any) => message.type === "synthetic" && message.text.startsWith("Terminal t")).map((message: any) => message.text)
   const outputs = JSON.stringify([...calls.map((call: any) => call.state.content ?? call.state.error), ...notices])

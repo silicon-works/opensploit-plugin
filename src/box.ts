@@ -6,7 +6,7 @@ import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { basename, join, resolve } from "node:path"
-import { engage, engaged, notice } from "./engagement"
+import { keep, notice, settings } from "./engagement"
 import type { Write } from "./record"
 
 // A locally built image can stand in, to try it before it is published.
@@ -24,15 +24,6 @@ const OWNER = ownerOf(DATA)
 const PREFIX = "opensploit-"
 const starting = new Map<string, Promise<string>>() // box starts in flight, by engagement
 const contexts = new Map<string, string>() // each box's Docker context, by name
-
-/**
- * What the plugin keeps about an engagement, by its box's id: only the plugin and your commands change it. Its box's
- * network mode, and the label of the VPN file the box has, are set when the box is made and when it starts. The goal is
- * your first message naming targets.
- */
-type Settings = { scope?: string[]; goal?: string; vpn?: string; context?: string; network?: "host" | "vpn"; tunnel?: string }
-export const settings = async (ctx: any, id: string): Promise<Settings> => (await ctx.storage.get(`box:${id}`)) ?? {}
-export const keep = async (ctx: any, id: string, change: Settings) => ctx.storage.set(`box:${id}`, { ...(await settings(ctx, id)), ...change })
 
 /** Every value kept under a prefix, in key order. */
 async function scan(ctx: any, prefix: string) {
@@ -60,9 +51,10 @@ export function land(ctx: any, id: string, write: Omit<Write, "at">) {
 
 /**
  * What the plugin saw of command n, the proof check's ground: its text, or the keys and the terminal they were typed
- * into, and its log's size and fingerprint when its output was last shown. Kept on this computer, out of the box's reach.
+ * into, when it began, and its log's size and fingerprint when its output was last shown. Kept on this computer, out of
+ * the box's reach.
  */
-export type Seen = { command?: string; terminal?: number; size: number; hash: string }
+export type Seen = { command?: string; terminal?: number; at?: number; size: number; hash: string }
 export const seen = (ctx: any, id: string, n: string | number): Promise<Seen | undefined> => ctx.storage.get(`out:${id}:${n}`)
 export const see = async (ctx: any, id: string, n: string, update: Partial<Seen>) =>
   ctx.storage.set(`out:${id}:${n}`, { ...(await seen(ctx, id, n)), ...update })
@@ -135,7 +127,7 @@ async function start(ctx: any, id: string, sessionID: string) {
     if (!/no such object/i.test(error.reason ?? error.message)) throw error
   })
   if (state === "true") return name
-  if (!state) await create(ctx, id)
+  if (!state) await create(ctx, id, sessionID)
   // The VPN file as it is now goes to the box before each start, for its watchdog to connect with. If it can't be read,
   // the one the box has will do.
   const { network, vpn = file(ctx, ctx.options?.vpn), tunnel } = await settings(ctx, id)
@@ -168,8 +160,12 @@ async function start(ctx: any, id: string, sessionID: string) {
 // Network modes: host shares this computer's network. VPN, the default, puts every box on one network where boxes can't
 // reach each other, and runs the VPN in the box, whose watchdog alone keeps NET_ADMIN. Its subnet is one labs rarely
 // use, in Docker's own ranges, as some firewalls, like Omarchy's, let only those reach this computer's DNS.
-async function create(ctx: any, id: string) {
+async function create(ctx: any, id: string, sessionID: string) {
   sweep(ctx) // what deleted sessions left
+  // Docker downloads a missing image without a word.
+  await docker(["image", "inspect", IMAGE]).catch(() =>
+    notice(ctx, sessionID, "Downloading the Kali box, 1.4 GB: the first time only", "The engagement's box is being downloaded, the first time only, so this command takes a while."),
+  )
   const name = boxName(id)
   const [host, memory, context] = await Promise.all([hosted(ctx), text(["info", "--format", "{{.MemTotal}}"]), text(["context", "inspect", "--format", "{{.Name}}"])])
   // Kept first, so every box this OpenCode makes is one it knows, to delete with its session.
@@ -263,16 +259,16 @@ const unquote = (text: string) => text.trim().replace(/^(["'])(.*)\1$/, "$2")
 export const vpn = (ctx: any) => ({
   name: "vpn",
   description: "show or set this engagement's VPN file [file]",
-  async execute(input: any) {
-    const id = await engage(ctx, input.sessionID)
-    if (!id) throw new Error("This session isn't an OpenSploit engagement.")
+  async execute(input: any, id: string) {
     const { vpn, context, network } = await settings(ctx, id)
     if (network ? network === "host" : await hosted(ctx))
       throw new Error("This engagement's box is on this computer's network, so connect your VPN on this computer.")
-    const usage = "Set it with /vpn <file>: an OpenVPN .ovpn or WireGuard .conf file."
     const path = file(ctx, unquote(input.prompt.text))
-    if (!path) throw new Error(vpn ? `VPN file: ${vpn}.\n${usage}` : ctx.options?.vpn ? `VPN file: ${file(ctx, ctx.options.vpn)}, from your settings.\n${usage}` : `No VPN file. ${usage}`)
-    if (!/\.(ovpn|conf)$/.test(path) || !existsSync(path)) throw new Error(`${path} isn't a VPN file. ${usage}`)
+    if (!path) {
+      const now = vpn ?? file(ctx, ctx.options?.vpn) ?? "none"
+      return notice(ctx, input.sessionID, `VPN file: ${now}. Set it with /vpn <file>`, `The user looked at the engagement's VPN file: ${now}.`, input.delivery)
+    }
+    if (!/\.(ovpn|conf)$/.test(path) || !existsSync(path)) throw new Error(`${path} isn't a VPN file. Give /vpn an OpenVPN .ovpn or WireGuard .conf file.`)
     await keep(ctx, id, { vpn: path })
     // A box connects as it starts, so one made already stops, keeping its files and tools.
     const made = await docker(["stop", boxName(id)], context).then(() => true, () => false)
@@ -285,16 +281,44 @@ export const vpn = (ctx: any) => ({
   },
 })
 
+// Serves the dashboard of the box's browser at address $1, port $2, unless it is served already, and prints where. While
+// its page is open, the box isn't idle.
+const SHOW = String.raw`
+log=/root/.opensploit/browser.log
+at() { grep -oP '^Listening on \K.+' $log 2>/dev/null; } # fails until it is served
+curl -s -o /dev/null "$(at)" && at && exit
+cd /root/work
+setsid playwright-cli show --host "$1" --port "$2" &>$log </dev/null &
+for i in {1..40}; do at && break; sleep 0.25; done
+if at >/dev/null; then
+  setsid bash -c 'while sleep 60 && kill -0 "$1"; do ss -Htn state established "sport = :$2" | grep -q . && touch /root/.opensploit/last-command; done' - $! "$(at | sed 's/.*://')" &>/dev/null </dev/null &
+  exit
+fi
+cat $log >&2; exit 3`
+
+/** /browser: lets you watch and use the box's browser, from this computer alone. */
+export const browser = (ctx: any) => ({
+  name: "browser",
+  description: "watch and use the box's browser",
+  async execute(input: any, id: string) {
+    const name = await box(ctx, id, input.sessionID)
+    const { network, context } = await settings(ctx, id)
+    // On the box's Docker address, not its tunnel's, or the lab's machines could use the browser too.
+    const [host, port] = network === "host" ? ["127.0.0.1", "0"] : [await text(["inspect", "-f", "{{.NetworkSettings.Networks.opensploit.IPAddress}}", name], context), "9323"]
+    const at = (await inside(name, SHOW, [host!, port!])).stdout.toString().trim()
+    const url = network === "host" ? at : `http://${await text(["port", name, "9323"], context)}`
+    notice(ctx, input.sessionID, `Browser: ${url}`, `The user opened the box's browser, which playwright-cli drives, at ${url} on their computer. They can watch it there, and use it.`, input.delivery)
+  },
+})
+
 /**
- * /download: copies files from the box to your project folder: its working folder and command log, or the path named.
- * Not /export, which is OpenCode's own.
+ * /download: copies files from the box to your project folder: its working folder and command log, with a timeline of the
+ * commands, for matching the test against the target's own logs, or the path named. Not /export, which is OpenCode's own.
  */
 export const download = (ctx: any) => ({
   name: "download",
   description: "copy the box's files to this computer [path in the box]",
-  async execute(input: any) {
-    const id = await engaged(ctx, input.sessionID)
-    if (!id) throw new Error("This session isn't an OpenSploit engagement.")
+  async execute(input: any, id: string) {
     const to = join(ctx.location.directory, boxName(id))
     const named = unquote(input.prompt.text)
     const paths = named ? [named] : ["/root/work", "/root/log"]
@@ -304,6 +328,13 @@ export const download = (ctx: any) => ({
       await docker(["cp", `${boxName(id)}:${path}`, to], (await settings(ctx, id)).context).catch((error) => {
         throw new Error(`Couldn't copy ${path} from the box: ${error.reason ?? error.message}`)
       })
+    if (!named) {
+      const row = (cells: unknown[]) => `${cells.map((cell) => `"${String(cell ?? "").replaceAll('"', '""')}"`).join(",")}\n`
+      let csv = row(["number", "began", "typed into", "command", "sha256 of its output"])
+      for (const [n, { at, terminal, command, hash }] of [...(await seenAll(ctx, id))].sort(([a], [b]) => a - b))
+        csv += row([n, at && new Date(at).toISOString(), terminal && `t${terminal}`, command, hash])
+      writeFileSync(join(to, "timeline.csv"), csv)
+    }
     notice(ctx, input.sessionID, `Downloaded to ${to}`, `The user copied ${paths.join(" and ")} from the box to ${to} on their computer.`, input.delivery)
   },
 })

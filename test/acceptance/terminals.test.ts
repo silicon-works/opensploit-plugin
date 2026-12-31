@@ -3,14 +3,14 @@ import { afterAll, expect, test } from "bun:test"
 import { sandbox, scriptedModel, type Step } from "../harness"
 
 const steps: Step[] = [
-  // One reading its input is still running after the wait, so run returns, and send types its input.
-  [{ tool: "run", input: { command: "read line; echo got $line" } }],
+  // One reading its input is still running after the wait, so bash returns, and send types its input.
+  [{ tool: "bash", input: { command: "read line; echo got $line" } }],
   [{ tool: "send", input: { terminal: "t1", keys: "hello\n" } }],
   // Ctrl-C, written as an escape as Claude has to, reaches the command as an interrupt.
-  [{ tool: "run", input: { command: "sleep 60" } }],
+  [{ tool: "bash", input: { command: "sleep 60" } }],
   [{ tool: "send", input: { terminal: "t3", keys: "\\u0003" } }],
   // The model ends its turn while this one still runs.
-  [{ tool: "run", input: { command: "sleep 3; echo late" } }],
+  [{ tool: "bash", input: { command: "sleep 3; echo late" } }],
 ]
 const model = scriptedModel(steps)
 const oc = sandbox(model.config)

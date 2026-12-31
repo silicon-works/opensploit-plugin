@@ -1,12 +1,12 @@
 // OpenSploit for OpenCode V2. A session started with the OpenSploit agent is an engagement: it works in its own Kali
 // box, keeps to its scope, and touches nothing on your computer without asking.
-import { download, pull, sweep, vpn } from "./box"
-import { AGENT, offer } from "./engagement"
+import { agents, report } from "./agents"
+import { browser, download, pull, sweep, vpn } from "./box"
+import { engage, offer, ultrasploit, unasked } from "./engagement"
 import { evaluate, wrap } from "./files"
-import prompt from "./prompt.txt" with { type: "text" }
-import { record, remind, step } from "./record"
+import { panel, record, remind, step } from "./record"
 import { idle, rearm, run, send, stop } from "./terminal"
-import { fetching, scoped, scoper } from "./wall"
+import { scoped, scoper, searching } from "./wall"
 
 export default {
   id: "opensploit",
@@ -15,29 +15,34 @@ export default {
     // that failed to load. Preview builds, numbered 0.0.0-<channel>, and builds from source pass.
     const [major = 0, minor = 0] = ctx.app.version.split(".").map(Number)
     if (major > 0 && (major < 2 || (major === 2 && minor < 6))) throw new Error(`OpenSploit needs OpenCode 2.6 or later, and this is ${ctx.app.version}. Update it with \`opencode upgrade\`.`)
-    await ctx.agent.transform((editor: any) =>
-      editor.update(AGENT, (agent: any) => {
-        agent.name = "OpenSploit"
-        agent.description = "Carries out an authorized security engagement from its own Kali box."
-        agent.mode = "primary"
-        agent.system = prompt
-      }),
-    )
+    await ctx.agent.transform(agents)
     await ctx.tool.transform((tools: any) => {
       tools.add(run(ctx))
       tools.add(send(ctx))
       tools.add(record(ctx))
       wrap(ctx, tools)
     })
-    await ctx.command.transform((editor: any) => [scoper, vpn, download].forEach((command) => editor.add(command(ctx))))
+    await ctx.command.transform((editor: any) => {
+      for (const command of [scoper, vpn, browser, ultrasploit, report, download].map((command) => command(ctx)))
+        editor.add({
+          ...command,
+          async execute(input: any) {
+            const id = await engage(ctx, input.sessionID)
+            if (!id) throw new Error("This session isn't an OpenSploit engagement.")
+            await command.execute(input, id)
+            await panel(ctx, input.sessionID).catch(() => {})
+          },
+        })
+    })
     await ctx.permission.hook("evaluate", async (event: any) => {
       await evaluate(ctx, event)
-      await fetching(ctx, event)
+      await searching(ctx, event)
+      await unasked(ctx, event)
     })
     await ctx.session.hook("prompt", (event: any) => scoped(ctx, event))
     for (const hook of ["context", "compaction", "generate"]) await ctx.session.hook(hook, (event: any) => offer(ctx, event))
-    // A hook that fails fails the agent's step, and the record's messages are worth less than the step.
-    await ctx.session.hook("experimental.step", (event: any) => step(ctx, event).catch(() => {}))
+    // A hook that fails fails the agent's step, and the record's messages and the sidebar are worth less than the step.
+    await ctx.session.hook("experimental.step", (event: any) => Promise.allSettled([step(ctx, event), panel(ctx, event.sessionID)]))
     // A lead about to stop is held open for its commands, else reminded of the record. One waiting on its sub-agents may
     // stop, as V2 wakes it when they finish. Sub-agents stop freely: V2 hands the lead their result each time they stop,
     // and their notices wake them again.

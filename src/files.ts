@@ -23,7 +23,7 @@ const key = (sessionID: string, id: string) => `${sessionID} ${id}`
 const GET = String.raw`
 if [ -d "$1" ]; then printf d; cd -- "$1" && find . -mindepth 1 -maxdepth 1 -printf '%y %f\0' || exit 3
 elif [ -f "$1" ] && [ "$(stat -L -c %s -- "$1")" -le 10000000 ]; then printf f; cat -- "$1" || exit 3
-elif [ -e "$1" ]; then echo "$1 is not a file of at most 10 MB. Use run to look into it." >&2; exit 3
+elif [ -e "$1" ]; then echo "$1 is not a file of at most 10 MB. Use bash to look into it." >&2; exit 3
 fi`
 
 // Runs ripgrep where V2 runs it, in the folder or beside the file, and prints that folder, then the first $2 lines that

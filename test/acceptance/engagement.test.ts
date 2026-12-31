@@ -2,17 +2,17 @@ import { $ } from "bun"
 import { afterAll, expect, test } from "bun:test"
 import { writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { sandbox, scriptedModel } from "../harness"
+import { sandbox, scriptedModel, tools } from "../harness"
 
 const steps = [
   // A model may name any tool, offered or not.
   [
-    { tool: "run", input: { command: "grep PRETTY /etc/os-release; pwd; seq 1 5000" } },
+    { tool: "bash", input: { command: "grep PRETTY /etc/os-release; pwd; seq 1 5000" } },
     // Called with the first, so both share one box start.
-    { tool: "run", input: { command: "echo second | tee second.txt" } },
+    { tool: "bash", input: { command: "echo second | tee second.txt" } },
     { tool: "read", input: { path: "secret.txt" } },
     { tool: "shell", input: { command: "cat secret.txt", description: "Read the file" } },
-    { tool: "subagent", input: { agent: "general", description: "Look around", prompt: "Look around." } },
+    { tool: "subagent", input: { agent: "openSploit-operator", description: "Look around", prompt: "Look around." } },
   ],
 ]
 const model = scriptedModel(steps)
@@ -27,15 +27,19 @@ afterAll(async () => {
 
 // V2 starts a sub-agent's first message with "You are a subagent".
 const request = model.request
-const tools = (request: any) => request.tools.map((tool: any) => tool.function.name)
+const described = (request: any, name: string) => request.tools.find((tool: any) => tool.function.name === name).function.description
 
 test("an engagement works in its own box and never on this computer, and other sessions are left alone", async () => {
   expect((await oc.run("go")).exitCode).toBe(0)
 
   // Only the box, the file tools wrapped to work in it and OpenCode's tools that change nothing on this computer are
   // offered, and only the lead starts sub-agents.
-  expect(tools(model.requests[0])).toEqual(["edit", "glob", "grep", "question", "read", "record", "run", "send", "skill", "subagent", "webfetch", "websearch", "write"])
-  expect(tools(request("You are a subagent"))).toEqual(["edit", "glob", "grep", "read", "record", "run", "send", "skill", "webfetch", "websearch", "write"])
+  expect(tools(model.requests[0])).toEqual(["bash", "edit", "glob", "grep", "question", "read", "record", "send", "skill", "subagent", "websearch", "write"])
+  expect(tools(request("You are a subagent"))).toEqual(["bash", "edit", "glob", "grep", "read", "record", "send", "skill", "websearch", "write"])
+  // It starts our agents, told what an engagement is, not OpenCode's, told they write code.
+  expect(described(model.requests[0], "subagent")).toContain("- openSploit-operator: ")
+  expect(described(model.requests[0], "subagent")).not.toContain("- general: ")
+  expect(JSON.stringify(request("You are a subagent").messages)).toContain("carrying out an authorized security engagement")
   // Nor is the model told about tools it can't use.
   expect(request("# Code Mode")).toBeUndefined()
 
@@ -54,17 +58,21 @@ test("an engagement works in its own box and never on this computer, and other s
   expect((await $`docker exec ${box} ls /root/.opensploit/last-command`.quiet().nothrow()).exitCode).toBe(0)
 
   // A fork carries on in the same box, with the files its conversation made.
-  steps.push([{ tool: "run", input: { command: "tr a-z A-Z < second.txt" } }])
+  steps.push([{ tool: "bash", input: { command: "tr a-z A-Z < second.txt" } }])
   expect((await oc.run("A fork.", { fork: true })).exitCode).toBe(0)
   expect(request("SECOND")).toBeDefined()
 
-  // A session on another agent sees OpenCode as it was, without our tools.
-  expect((await oc.run("A plain session.", { agent: "build" })).exitCode).toBe(0)
+  // A session on another agent sees OpenCode as it was, without our tools, and with its own shell when a model calls it
+  // bash.
+  steps.push([{ tool: "bash", input: { command: "echo own $((6 * 7)) shell" } }])
+  expect((await oc.run("A plain session.", { agent: "build", auto: true })).exitCode).toBe(0)
+  expect(request("own 42 shell")).toBeDefined()
   const plain = tools(request("A plain session."))
   expect(plain).toContain("shell")
-  expect(plain).not.toContain("run")
+  expect(plain).not.toContain("bash")
   expect(plain).not.toContain("send")
   expect(plain).not.toContain("record")
+  expect(described(request("A plain session."), "subagent")).not.toContain("openSploit")
   const read = request("A plain session.").tools.find((tool: any) => tool.function.name === "read").function
   expect(read.description).not.toContain("OpenSploit")
   expect(read.parameters.properties.host).toBeUndefined()

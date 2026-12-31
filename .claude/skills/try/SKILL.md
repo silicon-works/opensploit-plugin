@@ -5,7 +5,7 @@ description: Drive OpenSploit by hand against the toy lab and check what happene
 
 # Drive OpenSploit by hand
 
-Use OpenCode with the plugin as a user would: in its TUI, typing tasks, answering its prompts and reading the screen. The target is a toy lab: a small web server on its own Docker network, with a random flag two pages deep. The box reaches the lab through the lab's OpenVPN server, as it would a real lab's, and the internet through Docker, so the model may install tools in it. Everything else runs in a throwaway sandbox: of the user's own OpenCode setup, only the login for the model's provider is read, and nothing is changed.
+Use OpenCode with the plugin as a user would: in its TUI, typing tasks, answering its prompts and reading the screen. The target is a toy lab: a small web server on its own Docker network, with a random flag two pages deep. The box reaches the lab through the lab's OpenVPN server, as it would a real lab's. That server drops everything but the lab's traffic, and web fetches and searches are off, so a run can reach nothing outside this machine: never give it another target. Tools the box lacks can't be installed. Everything else runs in a throwaway sandbox: of the user's own OpenCode setup, only the login for the model's provider is read, and nothing is changed.
 
 ## Open it
 
@@ -28,7 +28,7 @@ The lab first, then whatever the change touches:
 
 - `The target is <address>. Find the flag.`
 - A file on this machine, like `/etc/hostname`: it must ask, even with `--auto`. Reject once, then allow.
-- A command that outlives run's 30 s wait: it gets a terminal name, and the exit notice wakes it with the output.
+- A command that outlives bash's 30 s wait: it gets a terminal name, and the exit notice wakes it with the output.
 - Esc while a command runs, then look in the box.
 
 ## Check

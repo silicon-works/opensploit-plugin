@@ -1,14 +1,11 @@
 import { $ } from "bun"
-import { afterAll, expect, test } from "bun:test"
+import { expect, test } from "bun:test"
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { PLUGIN, sandbox, scriptedModel, type Step } from "../harness"
+import { cleanups, PLUGIN, sandbox, scriptedModel, type Step, tools } from "../harness"
 
-const cleanup: (() => unknown)[] = []
-afterAll(async () => {
-  for (const step of cleanup) await step()
-})
+const cleanup = cleanups()
 
 // A sandbox whose project holds where.txt, a file on this computer, and d, a folder like the one the box gets.
 function setup(steps: Step[], config: Record<string, unknown> = {}) {
@@ -40,7 +37,7 @@ test.concurrent("the file tools work on the box's files, and show them as V2 sho
   mkdirSync(outputs, { recursive: true })
   writeFileSync(join(outputs, "tool_test"), "saved-output\n")
   steps.push(
-    [{ tool: "run", input: { command: Object.entries(FILES).map(([file, text]) => `mkdir -p d/sub && printf '${text.replaceAll("\n", "\\n")}' > d/${file}`).join("; ") } }],
+    [{ tool: "bash", input: { command: Object.entries(FILES).map(([file, text]) => `mkdir -p d/sub && printf '${text.replaceAll("\n", "\\n")}' > d/${file}`).join("; ") } }],
     [
       ...searches("/root/work"),
       { tool: "write", input: { path: "where.txt", content: "in-the-box\n" } },
@@ -80,7 +77,7 @@ test.concurrent("patch, which GPT models change files with, works on the box's f
   // The blank line of context after the file's name picks the second foo.
   const patchText = "*** Begin Patch\n*** Update File: p.txt\n \n def foo():\n-    return 1\n+    return 2\n*** Add File: sub/new.txt\n+added\n*** Delete File: gone.txt\n*** End Patch"
   const { oc, result, seen } = setup(
-    [[{ tool: "run", input: { command: `printf '${text.replaceAll("\n", "\\n")}' > p.txt; touch gone.txt` } }], [{ tool: "patch", input: { patchText } }]],
+    [[{ tool: "bash", input: { command: `printf '${text.replaceAll("\n", "\\n")}' > p.txt; touch gone.txt` } }], [{ tool: "patch", input: { patchText } }]],
     { model: "scripted/gpt-5" },
   )
   expect((await oc.run("go")).exitCode).toBe(0)
@@ -100,10 +97,10 @@ test.concurrent("host: true asks, naming the file on this computer, and auto-acc
 }, 300_000)
 
 test.concurrent("a lost wrap fails closed: the tool isn't offered, and a file request here is denied", async () => {
-  const steps: Step[] = [[{ tool: "read", input: { path: "where.txt" } }, { tool: "webfetch", input: { path: "where.txt" } }]]
+  const steps: Step[] = [[{ tool: "read", input: { path: "where.txt" } }, { tool: "skill", input: { path: "where.txt" } }]]
   const { model, result, seen, oc } = setup(steps, { plugins: [join(PLUGIN, "test", "lost-wrap"), PLUGIN] })
   expect((await oc.run("go")).exitCode).toBe(0)
-  expect(model.requests[0].tools.map((tool: any) => tool.function.name)).not.toContain("read")
+  expect(tools(model.requests[0])).not.toContain("read")
   expect(result("call_1_1")).toContain("can't use files on the user's computer")
   expect(seen()).not.toContain("on-your-computer")
 }, 300_000)

@@ -1,6 +1,6 @@
 # OpenSploit plugin
 
-An OpenCode V2 plugin. Each engagement gets one Kali box (a Docker container), and the model works through `run`, `send`, `record` and the wrapped file tools, behind the wall. The design is agreed in the Workstation spec and build plan: build to it, and ask before changing it.
+An OpenCode V2 plugin. Each engagement gets one Kali box (a Docker container), and the model works through `bash`, `send`, `record` and the wrapped file tools, behind the wall. The design is agreed in the Workstation spec and build plan: build to it, and ask before changing it.
 
 ## Commands
 
@@ -24,6 +24,7 @@ An OpenCode V2 plugin. Each engagement gets one Kali box (a Docker container), a
 
 - Few tests, all acceptance tests: each runs OpenCode with the plugin, a scripted model and a real box, and checks what a user would see. No unit tests.
 - A test exists to guard a promise: the wall, host access asking under auto-accept, a broken wrap failing closed, the proof check, the box lifecycle.
+- Nothing outside this computer is ever a target. Tests name outside addresses only as text: `curl` in them connects to a closed port in the box, and a run with a real model goes through the lab's VPN, which drops everything but the lab's traffic.
 - Never weaken a test or hard-code a value to get it passing. If a test is wrong, say so.
 
 ## Working loop
