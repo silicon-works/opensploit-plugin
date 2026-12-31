@@ -195,8 +195,7 @@ export async function lab() {
       const port = kind === "wireguard" ? "51820/udp" : "1194/udp"
       // Published on the gateway of the boxes' network alone, which boxes reach as they reach the internet.
       await network()
-      const gateway = (await $`docker network inspect -f ${"{{(index .IPAM.Config 0).Gateway}}"} opensploit`.text()).trim()
-      await $`docker run -d --name ${server} --cap-add NET_ADMIN --device /dev/net/tun --sysctl net.ipv4.ip_forward=1 -p ${gateway}::${port} --entrypoint sleep ${IMAGE} infinity`.quiet()
+      await $`docker run -d --name ${server} --cap-add NET_ADMIN --device /dev/net/tun --sysctl net.ipv4.ip_forward=1 -p 192.168.255.1::${port} --entrypoint sleep ${IMAGE} infinity`.quiet()
       await $`docker network connect ${name} ${server}`.quiet()
       const via = (await $`docker inspect -f ${`{{(index .NetworkSettings.Networks "${name}").IPAddress}}`} ${server}`.text()).trim()
       await $`docker exec ${name} ip route add 10.13.37.0/24 via ${via}`.quiet()

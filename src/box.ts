@@ -12,7 +12,7 @@ import type { Write } from "./record"
 // A locally built image can stand in, to try it before it is published.
 export const IMAGE =
   process.env.OPENSPLOIT_BOX_IMAGE ??
-  "ghcr.io/silicon-works/opensploit-box@sha256:f9ab1b166c489536bc5c6d0485322d67833e988977f33442b8f692c455a77a33"
+  "ghcr.io/silicon-works/opensploit-box@sha256:ef93bf3c92c03ec981952df80f265561140055c29387f46524a03027b7778c8d"
 /** OpenCode's data folder. */
 export const DATA = join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "opencode")
 /**
@@ -80,7 +80,8 @@ const lines = async (args: string[]) => (await text(args)).split("\n").filter(Bo
 
 /** Every way Docker can fail ends in one error, which the model passes on to you. Its reason is Docker's own. */
 function failed(stderr: string) {
-  const reason = stderr.trim().split("\n").at(-1)
+  // `docker start` says why, and then on a line of its own only that it failed.
+  const reason = stderr.replace(/\n.*failed to start containers: .*$/, "").trim().split("\n").at(-1)
   // The OpenCode service keeps the groups it started with, so a new docker group needs a fresh login and a restart.
   const hint = /permission denied/i.test(reason ?? "") ? " Log out and back in, then run `opencode service restart`." : ""
   return Object.assign(new Error(`OpenSploit can't use Docker: ${reason}.${hint} Stop and tell the user.`), { reason })
@@ -130,8 +131,8 @@ async function start(ctx: any, id: string, sessionID: string) {
   if (!state) await create(ctx, id, sessionID)
   // The VPN file as it is now goes to the box before each start, for its watchdog to connect with. If it can't be read,
   // the one the box has will do.
-  const { network, vpn = file(ctx, ctx.options?.vpn), tunnel } = await settings(ctx, id)
-  const bytes = network === "vpn" && vpn ? await Bun.file(vpn).bytes().catch(() => undefined) : undefined
+  const { network: mode, vpn = file(ctx, ctx.options?.vpn), tunnel } = await settings(ctx, id)
+  const bytes = mode === "vpn" && vpn ? await Bun.file(vpn).bytes().catch(() => undefined) : undefined
   if (bytes) {
     // In a folder of its own, as the box's may be gone, and docker cp would copy a link as a link.
     const folder = mkdtempSync(join(tmpdir(), "opensploit-"))
@@ -140,7 +141,7 @@ async function start(ctx: any, id: string, sessionID: string) {
   }
   const label = bytes ? createHash("sha256").update(bytes).digest("hex").slice(0, 12) : tunnel
   if (label !== tunnel) await keep(ctx, id, { tunnel: label })
-  if (!state && network === "vpn" && !label)
+  if (!state && mode === "vpn" && !label)
     notice(ctx, sessionID, "No VPN", `This engagement's box has no VPN tunnel${vpn ? `, as its VPN file ${vpn} can't be read` : ""}, so it reaches the internet but no lab. The user sets one with /vpn <file>.`)
   // One tunnel per VPN file, as a VPN server may let each login connect once: running boxes with this one drop theirs.
   if (label)
@@ -149,6 +150,7 @@ async function start(ctx: any, id: string, sessionID: string) {
         await docker(["kill", "-s", "USR1", boxName(other)]).catch(() => {})
         notice(ctx, other, "VPN stopped", "This engagement's VPN tunnel stopped, as another engagement's box started with the same VPN file. The user brings it back here with /vpn <file>.")
       }
+  if (mode === "vpn") await network(name)
   await docker(["start", name], contexts.get(name))
   // The watchdog brings the tunnel up as the box starts, and commands wait for it, or they would miss the lab.
   const up = "for i in {1..40}; do ip -o addr show dev tun0 2>/dev/null | grep -q inet && exit; sleep 0.5; done; exit 1"
@@ -171,7 +173,6 @@ async function create(ctx: any, id: string, sessionID: string) {
   // Kept first, so every box this OpenCode makes is one it knows, to delete with its session.
   contexts.set(name, context)
   await keep(ctx, id, { context, network: host ? "host" : "vpn" })
-  if (!host) await network()
   await docker([
     "create", "--name", name, "--init", "--label", OWNER,
     // Chromium needs the larger /dev/shm. Half the memory leaves this computer room to work.
@@ -201,11 +202,17 @@ async function hosted(ctx: any) {
   return !system!.includes("Docker Desktop") && !security!.includes("rootless")
 }
 
-/** The network VPN-mode boxes share, made once. */
-export const network = () =>
-  docker(["network", "create", "--subnet", "192.168.255.0/24", "-o", "com.docker.network.bridge.enable_icc=false", "opensploit"]).catch((error) => {
+/**
+ * Puts a box on the network VPN-mode boxes share, made if it isn't there. Done before each start, as `docker network
+ * prune` removes it while no box runs, and a box can't start again until it has joined the new one.
+ */
+export async function network(name = "") {
+  const already = (error: any) => {
     if (!/already exists/i.test(error.reason ?? error.message)) throw error
-  })
+  }
+  await docker(["network", "create", "--subnet", "192.168.255.0/24", "-o", "com.docker.network.bridge.enable_icc=false", "opensploit"], contexts.get(name)).catch(already)
+  if (name) await docker(["network", "connect", "opensploit", name], contexts.get(name)).catch(already)
+}
 
 /** A path on your computer, named from your project folder or your home. */
 export const file = (ctx: any, path?: string) => path && resolve(ctx.location.directory, path.replace(/^~(?=\/|$)/, homedir()))
